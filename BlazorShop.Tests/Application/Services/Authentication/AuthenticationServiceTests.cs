@@ -37,6 +37,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
         private readonly AuthenticationService _authenticationService;
         private readonly Mock<IEmailService> _emailServiceMock;
         private readonly Mock<IRegistrationConfirmationStore> _confirmationStoreMock = new();
+        private readonly Mock<IAccessTokenValidationCache> _accessTokenValidationCacheMock = new();
 
         public AuthenticationServiceTests()
         {
@@ -70,7 +71,8 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 _changePasswordValidatorMock.Object,
                 _emailServiceMock.Object,
                 _confirmationStoreMock.Object,
-                Options.Create(identityConfirmationOptions ?? new IdentityConfirmationOptions()));
+                Options.Create(identityConfirmationOptions ?? new IdentityConfirmationOptions()),
+                _accessTokenValidationCacheMock.Object);
         }
 
         [Fact]
@@ -645,6 +647,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             Assert.Null(result.RefreshToken);
             Assert.False(result.ClearRefreshCookie);
             _userManagerMock.Verify(um => um.ChangePasswordAsync(user, changePasswordDto.CurrentPassword, changePasswordDto.NewPassword), Times.Once);
+            _accessTokenValidationCacheMock.Verify(cache => cache.Evict(userId, null), Times.Once);
         }
 
         [Fact]
@@ -666,6 +669,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             Assert.Equal("fresh-access-token", result.Token);
             Assert.Equal("rotated-cookie", result.RefreshToken);
             Assert.False(result.ClearRefreshCookie);
+            _accessTokenValidationCacheMock.Verify(cache => cache.Evict(userId, null), Times.Once);
         }
 
         [Fact]
@@ -685,6 +689,8 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             Assert.Null(result.Token);
             Assert.Null(result.RefreshToken);
             Assert.True(result.ClearRefreshCookie);
+            // The stamp may have been committed, so the cached state is dropped anyway.
+            _accessTokenValidationCacheMock.Verify(cache => cache.Evict(userId, null), Times.Once);
         }
 
         private void SetupPasswordChangeSession(string userId, string? presentedRefreshToken, PasswordChangeSessionResult onChanged,
@@ -776,6 +782,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             Assert.NotNull(result);
             Assert.False(result.Success);
             Assert.Equal("Error occurred while changing password.", result.Message);
+            _accessTokenValidationCacheMock.Verify(cache => cache.Evict(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
         }
 
         [Fact]

@@ -14,9 +14,10 @@ Secure, HttpOnly refresh cookie. The response contract is unchanged.
 Successful administrative lock and deactivation revoke every unrevoked refresh
 token belonging to the target account, including independent browser sessions.
 Replacement links and hashed storage are preserved. Unlock and email confirmation
-do not reactivate revoked tokens; the user must log in again. Role changes retain
-their existing refresh behavior: the next rotation issues claims with the current
-role. A password change revokes every other refresh family of the account and
+do not reactivate revoked tokens; the user must log in again. Lock, deactivation,
+a role change and "require password change" also rotate the account security stamp,
+which invalidates existing access JWTs; a role change therefore requires a fresh
+sign-in. A password change revokes every other refresh family of the account and
 continues only the caller's presented session (see
 [atomic refresh rotation](atomic-refresh-rotation.md#family-bounds-security-stamp-binding-and-password-change)).
 
@@ -68,21 +69,19 @@ The main CI runs it on PostgreSQL 17. The PostgreSQL 16 job also includes the su
 alongside its existing archive regressions. Full CI still requires both consecutive
 27-scenario Playwright executions and the existing security/build/container gates.
 
-## Access JWT limitation and policy decisions
+## Access JWT invalidation
 
-This change does not revoke an already issued access JWT. Such tokens remain valid
-until their existing two-hour expiration, subject to normal signature, issuer,
-audience, lifetime and demo-session validation. Administrative lock prevents renewal
-and invalidates stored refresh sessions; it does not add a per-request account query
-to bearer validation.
-
-Immediate access revocation requires a separately approved policy and design, such
-as checking an account/session version during bearer validation with an explicit
-cache invalidation and availability model. A shorter access-token lifetime alone
-reduces the window but does not provide immediate revocation. Refresh tokens are
-now bound to the account security stamp and a password change revokes other
-sessions' refresh tokens. Security-stamp validation of access JWTs was approved on
-2026-12-17 and ships as a separate change.
+The original lockout change did not revoke issued access JWTs. Since the owner
+decision of 2026-12-17, bearer validation checks every access JWT against the
+account's current security stamp, lockout and (when required) email confirmation,
+using a 30-second per-instance cache keyed by demo session and user. Administrative
+lock, deactivation, role change and "require password change" rotate the stamp and
+evict the cache entry, so existing access JWTs are rejected immediately on that
+instance and within 30 seconds elsewhere. Unlock evicts the entry so a fresh sign-in
+works at once. Identity's own failed-password lockout does not rotate the stamp; its
+lockout is enforced from the cached state within the same 30 seconds. Access JWTs
+expire after `Runtime:Security:AccessTokenLifetimeMinutes` (default 15). See
+[atomic refresh rotation](atomic-refresh-rotation.md#access-jwt-lifetime-and-immediate-invalidation).
 
 ## Framework references
 

@@ -98,6 +98,9 @@ namespace BlazorShop.API
                         && options.Security.RefreshTokenFamilyLifetimeDays > 0
                         && options.Security.RefreshTokenFamilyLifetimeDays >= options.Security.RefreshTokenLifetimeDays,
                     $"{ApiRuntimeOptions.SectionName}:Security refresh token cookie settings are invalid.")
+                .Validate(
+                    options => options.Security.AccessTokenLifetimeMinutes is > 0 and <= 120,
+                    $"{ApiRuntimeOptions.SectionName}:Security:AccessTokenLifetimeMinutes must be between 1 and 120.")
                 .ValidateOnStart();
 
             builder.Services.AddControllers().AddJsonOptions(opt =>
@@ -404,6 +407,9 @@ namespace BlazorShop.API
                 "Refresh token lifetime: {RefreshTokenLifetimeDays} days (absolute family lifetime: {RefreshTokenFamilyLifetimeDays} days)",
                 runtimeOptions.Security.RefreshTokenLifetimeDays,
                 runtimeOptions.Security.RefreshTokenFamilyLifetimeDays);
+            Log.Logger.Information(
+                "Access token lifetime: {AccessTokenLifetimeMinutes} minutes",
+                runtimeOptions.Security.AccessTokenLifetimeMinutes);
         }
 
         private static StaticFileOptions CreateUploadsStaticFileOptions(string uploadsPath)

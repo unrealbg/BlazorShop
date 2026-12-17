@@ -30,6 +30,7 @@
         private readonly IEmailService _emailService;
         private readonly IRegistrationConfirmationStore _confirmationStore;
         private readonly IdentityConfirmationOptions _identityConfirmationOptions;
+        private readonly IAccessTokenValidationCache _accessTokenValidationCache;
 
         public AuthenticationService(
             IAppTokenManager tokenManager,
@@ -43,7 +44,8 @@
             IValidator<ChangePassword> changePasswordValidator,
             IEmailService emailService,
             IRegistrationConfirmationStore confirmationStore,
-            IOptions<IdentityConfirmationOptions> identityConfirmationOptions)
+            IOptions<IdentityConfirmationOptions> identityConfirmationOptions,
+            IAccessTokenValidationCache accessTokenValidationCache)
         {
             _tokenManager = tokenManager;
             _userManager = userManager;
@@ -57,6 +59,7 @@
             _emailService = emailService;
             _confirmationStore = confirmationStore;
             _identityConfirmationOptions = identityConfirmationOptions.Value;
+            _accessTokenValidationCache = accessTokenValidationCache;
         }
 
         public async Task<ServiceResponse> CreateUser(CreateUser user)
@@ -222,6 +225,13 @@
                 ipAddress,
                 userAgent,
                 cancellationToken);
+
+            if (session.Outcome != PasswordChangeSessionOutcome.PasswordRejected)
+            {
+                // The rotated stamp is committed (or may be): reject every older access JWT on
+                // this instance at once. The caller continues with the newly issued token.
+                _accessTokenValidationCache.Evict(userId);
+            }
 
             switch (session.Outcome)
             {

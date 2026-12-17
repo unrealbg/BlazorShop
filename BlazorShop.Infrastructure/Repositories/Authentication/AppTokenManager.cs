@@ -8,6 +8,7 @@
 
     using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
+    using BlazorShop.Infrastructure.Authentication;
     using BlazorShop.Infrastructure.Data;
 
     using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@
     {
         private const int RefreshTokenLifetimeDaysDefault = 14;
         private const int RefreshTokenFamilyLifetimeDaysDefault = 30;
+        private const int AccessTokenLifetimeMinutesDefault = 15;
 
         private readonly AppDbContext _context;
         private readonly IConfiguration _config;
@@ -101,7 +103,7 @@
                     return 0;
                 }
 
-                refreshToken.SecurityStampHash ??= HashSecurityStamp(user.SecurityStamp);
+                refreshToken.SecurityStampHash ??= SecurityStampHash.Compute(user.SecurityStamp);
                 return await SaveRefreshTokenAsync(refreshToken);
             }
 
@@ -120,7 +122,7 @@
 
                 // Bind the stamp read under the account lock, so a concurrent password change
                 // or admin action cannot leave a token bound to a superseded stamp.
-                refreshToken.SecurityStampHash ??= HashSecurityStamp(user.SecurityStamp);
+                refreshToken.SecurityStampHash ??= SecurityStampHash.Compute(user.SecurityStamp);
 
                 // The client-generated ID makes a retry after an uncertain commit safe.
                 var existing = await _context.RefreshTokens.AsNoTracking()
@@ -254,7 +256,7 @@
                 }
 
                 var now = DateTime.UtcNow;
-                var currentStampHash = HashSecurityStamp(user.SecurityStamp);
+                var currentStampHash = SecurityStampHash.Compute(user.SecurityStamp);
                 if (IsFamilyExpired(token, now)
                     || (token.SecurityStampHash is not null
                         && !string.Equals(token.SecurityStampHash, currentStampHash, StringComparison.Ordinal)))
@@ -299,7 +301,7 @@
                         $"SELECT * FROM \"AspNetUsers\" WHERE \"Id\" = {userId} FOR UPDATE")
                         .AsNoTracking().SingleOrDefaultAsync(cancellationToken);
                     if (locked is null) return PasswordChangeSessionResult.Failed;
-                    var previousStampHash = HashSecurityStamp(locked.SecurityStamp);
+                    var previousStampHash = SecurityStampHash.Compute(locked.SecurityStamp);
 
                     // Identity writes the new hash and rotated security stamp through this same
                     // DbContext, so they commit atomically with the session revocation below.
@@ -340,7 +342,7 @@
 
                     var claims = await _userManager.GetUserClaimsAsync(user.Email!);
                     cancellationToken.ThrowIfCancellationRequested();
-                    var rawReplacement = await RotateLockedTokenAsync(presented!, HashSecurityStamp(user.SecurityStamp),
+                    var rawReplacement = await RotateLockedTokenAsync(presented!, SecurityStampHash.Compute(user.SecurityStamp),
                         ipAddress, userAgent, cancellationToken);
                     await transaction.CommitAsync(cancellationToken);
                     // No credential escapes unless commit completed and the caller still waits.
@@ -468,7 +470,7 @@
         {
             var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config["JWT:Key"]!));
             var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-            var expiration = DateTime.UtcNow.AddHours(2);
+            var expiration = DateTime.UtcNow.AddMinutes(GetAccessTokenLifetimeMinutes());
             var token = new JwtSecurityToken(
                 _config["JWT:Issuer"],
                 _config["JWT:Audience"],
@@ -506,9 +508,12 @@
         private bool IsFamilyExpired(RefreshToken token, DateTime nowUtc) =>
             token.FamilyCreatedAtUtc.AddDays(GetRefreshTokenFamilyLifetimeDays()) <= nowUtc;
 
-        internal static string HashSecurityStamp(string? securityStamp)
+        private int GetAccessTokenLifetimeMinutes()
         {
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(securityStamp ?? string.Empty)));
+            return int.TryParse(_config["Runtime:Security:AccessTokenLifetimeMinutes"], out var configuredMinutes)
+                && configuredMinutes > 0
+                    ? configuredMinutes
+                    : AccessTokenLifetimeMinutesDefault;
         }
 
         private static string HashRefreshToken(string refreshToken)

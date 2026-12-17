@@ -56,6 +56,12 @@ namespace BlazorShop.API.Options
         /// Absolute lifetime of a refresh-token family from its first login, regardless of rotation.
         /// </summary>
         public int RefreshTokenFamilyLifetimeDays { get; set; } = 30;
+
+        /// <summary>
+        /// Lifetime of an access JWT. Account changes also invalidate it immediately through the
+        /// security-stamp check, so the lifetime only bounds a token that is never revoked.
+        /// </summary>
+        public int AccessTokenLifetimeMinutes { get; set; } = 15;
     }
 
     public sealed class PublicApiRateLimitingOptions

@@ -5,6 +5,7 @@
     using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
     using BlazorShop.Application.Services.Contracts.Demo;
+    using BlazorShop.Infrastructure.Authentication;
     using BlazorShop.Infrastructure.Data;
 
     using Microsoft.AspNetCore.Identity;
@@ -108,7 +109,9 @@
                     new Claim("FullName", user!.FullName!),
                     new Claim(ClaimTypes.Email, user!.Email!),
                     new Claim(ClaimTypes.NameIdentifier, user!.Id),
-                    new Claim(ClaimTypes.Role, roleName!)
+                    new Claim(ClaimTypes.Role, roleName!),
+                    // Bearer validation rejects the token once the account stamp changes.
+                    new Claim(SecurityStampHash.ClaimType, SecurityStampHash.Compute(user.SecurityStamp)),
                 ];
 
             if (_demoRequestContext.IsDemo && !string.IsNullOrWhiteSpace(_demoRequestContext.SessionId))

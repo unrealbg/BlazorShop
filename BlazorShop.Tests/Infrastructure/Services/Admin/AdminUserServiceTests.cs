@@ -4,6 +4,7 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Admin.Users;
     using BlazorShop.Application.Services.Contracts.Admin;
+    using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
     using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Infrastructure.Data;
@@ -58,6 +59,69 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
             Assert.Contains("does not exist", result.Message);
         }
 
+        [Theory]
+        [InlineData("lock")]
+        [InlineData("deactivate")]
+        [InlineData("roles")]
+        [InlineData("require-password-change")]
+        public async Task SessionEndingActions_RotateStamp_RevokeRefreshTokens_AndEvictValidationCache(string action)
+        {
+            await using var fixture = await IdentityFixture.CreateAsync();
+            await fixture.CreateUserAsync("admin-1", "admin@example.com", "Admin");
+            var user = await fixture.CreateUserAsync("user-1", "user@example.com", "User");
+            var stampBefore = user.SecurityStamp;
+
+            var result = action switch
+            {
+                "lock" => await fixture.Service.LockAsync(user.Id, new UserLockRequestDto(), "admin-1"),
+                "deactivate" => await fixture.Service.DeactivateAsync(user.Id, "admin-1"),
+                "roles" => await fixture.Service.UpdateRolesAsync(user.Id, new UpdateUserRolesDto { Roles = ["Admin"] }, "admin-1"),
+                _ => await fixture.Service.RequirePasswordChangeAsync(user.Id),
+            };
+
+            Assert.True(result.Success, result.Message);
+            var stored = await fixture.UserManager.FindByIdAsync(user.Id);
+            Assert.NotNull(stored);
+            Assert.NotEqual(stampBefore, stored.SecurityStamp);
+            fixture.TokenManager.Verify(manager => manager.RevokeUserRefreshTokensAsync(user.Id), Times.Once);
+            fixture.ValidationCache.Verify(cache => cache.Evict(user.Id, null), Times.Once);
+            if (action is "require-password-change" or "deactivate")
+            {
+                Assert.True(stored.RequirePasswordChange);
+            }
+        }
+
+        [Fact]
+        public async Task UnlockAsync_EvictsCachedLockedState_WithoutEndingSessions()
+        {
+            await using var fixture = await IdentityFixture.CreateAsync();
+            var user = await fixture.CreateUserAsync("user-1", "user@example.com", "User");
+            await fixture.UserManager.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddDays(1));
+            var stampBefore = (await fixture.UserManager.FindByIdAsync(user.Id))!.SecurityStamp;
+
+            var result = await fixture.Service.UnlockAsync(user.Id);
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(stampBefore, (await fixture.UserManager.FindByIdAsync(user.Id))!.SecurityStamp);
+            fixture.ValidationCache.Verify(cache => cache.Evict(user.Id, null), Times.Once);
+            fixture.TokenManager.Verify(manager => manager.RevokeUserRefreshTokensAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task UpdateRolesAsync_WithUnchangedRoles_KeepsSessions()
+        {
+            await using var fixture = await IdentityFixture.CreateAsync();
+            var user = await fixture.CreateUserAsync("user-1", "user@example.com", "User");
+            var stampBefore = user.SecurityStamp;
+
+            var result = await fixture.Service.UpdateRolesAsync(user.Id, new UpdateUserRolesDto { Roles = ["User"] }, "admin-1");
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(stampBefore, (await fixture.UserManager.FindByIdAsync(user.Id))!.SecurityStamp);
+            fixture.TokenManager.Verify(manager => manager.RevokeUserRefreshTokensAsync(It.IsAny<string>()), Times.Never);
+            fixture.ValidationCache.Verify(cache => cache.Evict(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        }
+
         [Fact]
         public async Task GetUsersAsync_SearchesFiltersAndPaginates()
         {
@@ -85,14 +149,21 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
         {
             private readonly ServiceProvider _provider;
 
-            private IdentityFixture(ServiceProvider provider, AdminUserService service, UserManager<AppUser> userManager)
+            private IdentityFixture(ServiceProvider provider, AdminUserService service, UserManager<AppUser> userManager,
+                Mock<IAppTokenManager> tokenManager, Mock<IAccessTokenValidationCache> validationCache)
             {
                 _provider = provider;
                 Service = service;
                 UserManager = userManager;
+                TokenManager = tokenManager;
+                ValidationCache = validationCache;
             }
 
             public AdminUserService Service { get; }
+
+            public Mock<IAppTokenManager> TokenManager { get; }
+
+            public Mock<IAccessTokenValidationCache> ValidationCache { get; }
 
             public UserManager<AppUser> UserManager { get; }
 
@@ -126,14 +197,18 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
                         ResponseType = ServiceResponseType.Success,
                     });
 
+                var tokenManager = new Mock<IAppTokenManager>();
+                var validationCache = new Mock<IAccessTokenValidationCache>();
                 var service = new AdminUserService(
                     provider.GetRequiredService<UserManager<AppUser>>(),
                     roleManager,
                     context,
                     audit.Object,
-                    Mock.Of<IAppTokenManager>());
+                    tokenManager.Object,
+                    validationCache.Object);
 
-                return new IdentityFixture(provider, service, provider.GetRequiredService<UserManager<AppUser>>());
+                return new IdentityFixture(provider, service, provider.GetRequiredService<UserManager<AppUser>>(),
+                    tokenManager, validationCache);
             }
 
             public async Task<AppUser> CreateUserAsync(string id, string email, string role, string fullName = "")

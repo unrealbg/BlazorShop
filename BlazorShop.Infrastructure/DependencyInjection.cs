@@ -5,6 +5,7 @@
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
+    using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Application.Services.Contracts.Logging;
     using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Application.Services.Payment;
@@ -15,6 +16,7 @@
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Contracts.Seo;
     using BlazorShop.Domain.Entities.Identity;
+    using BlazorShop.Infrastructure.Authentication;
     using BlazorShop.Infrastructure.Configuration;
     using BlazorShop.Infrastructure.Data;
     using BlazorShop.Infrastructure.Demo;
@@ -117,7 +119,16 @@
                 }).AddJwtBearer(opt =>
                 {
                     opt.SaveToken = true;
-                    opt.Events.OnTokenValidated = DemoTokenValidation.ValidateAsync;
+                    opt.Events.OnTokenValidated = async context =>
+                    {
+                        await DemoTokenValidation.ValidateAsync(context);
+                        if (context.Result is null)
+                        {
+                            // Immediate revocation: the token must match the account's current
+                            // security stamp, lockout and confirmation state.
+                            await AccessTokenValidation.ValidateAsync(context);
+                        }
+                    };
                     opt.TokenValidationParameters = new TokenValidationParameters
                     {
                         ValidateIssuer = true,
@@ -168,8 +179,12 @@
             // Product recommendations
             services.AddScoped<IProductRecommendationRepository, ProductRecommendationRepository>();
 
-            // Add memory cache for recommendations
+            // Add memory cache for recommendations and access-token validation
             services.AddMemoryCache();
+            services.AddSingleton<AccessTokenValidationCache>();
+            services.AddSingleton<IAccessTokenValidationCache>(
+                serviceProvider => serviceProvider.GetRequiredService<AccessTokenValidationCache>());
+            services.AddScoped<IAccessTokenValidator, AccessTokenValidator>();
 
             services.AddOptions<StripeOptions>()
                 .Bind(config.GetSection(StripeOptions.SectionName));

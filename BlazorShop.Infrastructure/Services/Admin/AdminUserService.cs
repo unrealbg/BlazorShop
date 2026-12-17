@@ -6,6 +6,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Admin.Users;
     using BlazorShop.Application.Services.Contracts.Admin;
+    using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
@@ -23,19 +24,22 @@ namespace BlazorShop.Infrastructure.Services.Admin
         private readonly AppDbContext _db;
         private readonly IAdminAuditService _auditService;
         private readonly IAppTokenManager _tokenManager;
+        private readonly IAccessTokenValidationCache _accessTokenValidationCache;
 
         public AdminUserService(
             UserManager<AppUser> userManager,
             RoleManager<IdentityRole> roleManager,
             AppDbContext db,
             IAdminAuditService auditService,
-            IAppTokenManager tokenManager)
+            IAppTokenManager tokenManager,
+            IAccessTokenValidationCache accessTokenValidationCache)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _db = db;
             _auditService = auditService;
             _tokenManager = tokenManager;
+            _accessTokenValidationCache = accessTokenValidationCache;
         }
 
         public async Task<PagedResult<AdminUserListItemDto>> GetUsersAsync(AdminUserQueryDto query)
@@ -173,6 +177,16 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 }
             }
 
+            if (rolesToRemove.Length > 0 || rolesToAdd.Length > 0)
+            {
+                // Roles are carried in access JWTs: every session must sign in again to get them.
+                var sessionsEnded = await EndAllSessionsAsync(user);
+                if (!sessionsEnded.Succeeded)
+                {
+                    return Failure(IdentityErrors(sessionsEnded), ServiceResponseType.Failure);
+                }
+            }
+
             await LogAsync("AdminUser.RolesUpdated", user.Id, $"Roles updated for {DisplayName(user)}.", new { PreviousRoles = currentRoles, Roles = desiredRoles.Roles });
             return Success(await MapDetailsAsync(user), "User roles updated successfully.");
         }
@@ -205,7 +219,12 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure(IdentityErrors(result), ServiceResponseType.Failure);
             }
 
-            await _tokenManager.RevokeUserRefreshTokensAsync(user.Id);
+            var sessionsEnded = await EndAllSessionsAsync(user);
+            if (!sessionsEnded.Succeeded)
+            {
+                return Failure(IdentityErrors(sessionsEnded), ServiceResponseType.Failure);
+            }
+
             await LogAsync("AdminUser.Locked", user.Id, $"User {DisplayName(user)} locked.", new { lockoutEnd, request.Reason });
             return Success(await MapDetailsAsync(user), "User locked successfully.");
         }
@@ -225,6 +244,8 @@ namespace BlazorShop.Infrastructure.Services.Admin
             }
 
             await _userManager.ResetAccessFailedCountAsync(user);
+            // Do not keep serving a cached "locked" state: a fresh sign-in must work at once.
+            _accessTokenValidationCache.Evict(user.Id);
             await LogAsync("AdminUser.Unlocked", user.Id, $"User {DisplayName(user)} unlocked.", null);
             return Success(await MapDetailsAsync(user), "User unlocked successfully.");
         }
@@ -259,8 +280,10 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure("User not found.", ServiceResponseType.NotFound);
             }
 
+            // The flag and the rotated stamp are persisted in one update, so no active session
+            // can keep working around the required password change.
             user.RequirePasswordChange = true;
-            var result = await _userManager.UpdateAsync(user);
+            var result = await EndAllSessionsAsync(user);
             if (!result.Succeeded)
             {
                 return Failure(IdentityErrors(result), ServiceResponseType.Failure);
@@ -292,15 +315,31 @@ namespace BlazorShop.Infrastructure.Services.Admin
             user.LockoutEnabled = true;
             user.RequirePasswordChange = true;
             user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100);
-            var result = await _userManager.UpdateAsync(user);
+            // Persists the lockout fields together with the rotated stamp in one update.
+            var result = await EndAllSessionsAsync(user);
             if (!result.Succeeded)
             {
                 return Failure(IdentityErrors(result), ServiceResponseType.Failure);
             }
 
-            await _tokenManager.RevokeUserRefreshTokensAsync(user.Id);
             await LogAsync("AdminUser.Deactivated", user.Id, $"User {DisplayName(user)} deactivated.", null);
             return Success(await MapDetailsAsync(user), "User deactivated successfully.");
+        }
+
+        // The security stamp is the single invalidation version for access JWTs and refresh
+        // tokens: rotate it (persisting any pending changes to the user), revoke every refresh
+        // family, then drop this instance's cached account state so old JWTs fail immediately.
+        private async Task<IdentityResult> EndAllSessionsAsync(AppUser user)
+        {
+            var result = await _userManager.UpdateSecurityStampAsync(user);
+            if (!result.Succeeded)
+            {
+                return result;
+            }
+
+            await _tokenManager.RevokeUserRefreshTokensAsync(user.Id);
+            _accessTokenValidationCache.Evict(user.Id);
+            return result;
         }
 
         private async Task<AppUser?> FindUserAsync(string id)

@@ -12,6 +12,7 @@ namespace BlazorShop.Tests.Presentation.Authentication
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Infrastructure;
+    using BlazorShop.Infrastructure.Authentication;
     using BlazorShop.Infrastructure.Demo;
     using BlazorShop.Infrastructure.Repositories.Authentication;
 
@@ -199,6 +200,12 @@ namespace BlazorShop.Tests.Presentation.Authentication
             Assert.Equal("demo", Assert.Single(second.Headers.GetValues("X-Test-Context")));
         }
 
+        private sealed class AcceptAnyAccountState : IAccessTokenValidator
+        {
+            public Task<string?> ValidateAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default) =>
+                Task.FromResult<string?>(null);
+        }
+
         private sealed class BoundaryHost : IAsyncDisposable
         {
             private readonly WebApplication _app;
@@ -241,6 +248,9 @@ namespace BlazorShop.Tests.Presentation.Authentication
                 builder.Services.AddSingleton(context);
                 builder.Services.AddSingleton<IDemoRequestContext>(context);
                 builder.Services.AddSingleton<IDemoSessionManager>(manager);
+                // This host isolates demo binding and has no account store. The account-state
+                // check chained after it is covered by the PostgreSQL HTTP suites.
+                builder.Services.AddSingleton<IAccessTokenValidator, AcceptAnyAccountState>();
                 builder.Services.AddAuthorization();
                 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(bearer =>
                 {

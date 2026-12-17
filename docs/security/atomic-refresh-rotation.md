@@ -48,6 +48,18 @@ Owner decision (2026-12-17) replaced the earlier "password changes keep existing
 - **Password change.** The Identity password update and the session revocation commit in one transaction under the account lock. Every other active refresh token of the account is revoked, including unbound legacy tokens. If the request carries a valid, active refresh cookie of the same account whose stamp binding matches the pre-change stamp, that family continues: it is rotated (family start preserved, new stamp bound) and the response sets the rotated cookie and returns the fresh access token in `payload.token`. Otherwise every active token is revoked, nothing is issued, and a presented cookie is cleared. An uncertain outcome returns no credential and clears the cookie.
 - **Browser.** The password-change POST runs outside the cross-tab Web Lock, because a 401 retry inside it would need the same lock. The tab then commits the issued token under the lock's refresh lane.
 
+## Access JWT lifetime and immediate invalidation
+
+Owner decision (2026-12-17): the account `SecurityStamp` is the single invalidation version for access JWTs and refresh tokens.
+
+- **Lifetime.** Access JWTs live `Runtime:Security:AccessTokenLifetimeMinutes` (default 15, validated 1-120) with zero clock skew.
+- **Claim.** Every login, refresh and password-change JWT carries `sstamp`, the SHA-256 hex of the account stamp.
+- **Bearer validation.** After signature, issuer, audience, lifetime and demo binding, `OnTokenValidated` requires the `sstamp` and `NameIdentifier` claims and compares them with the account's current stamp hash, lockout (`LockoutEnabled && LockoutEnd > now`) and, when confirmation is required, `EmailConfirmed`. Any mismatch returns 401. Tokens issued before this change have no `sstamp` and are refreshed by the client once.
+- **Cache.** The account state is cached per instance in `IMemoryCache` for 30 seconds, keyed by (demo session id or empty, user id), so demo workspaces and the normal store never share or evict each other's entries. A cache miss reads through the request's `AppDbContext`, so demo requests read their isolated workspace. An eviction records a watermark; a read that started before it is not cached, so a lookup racing the commit cannot restore the old stamp.
+- **Stamp rotation.** Admin lock, deactivation, role change (when roles actually change) and "require password change" rotate the stamp, revoke every refresh family and evict the local cache entry. Password change rotates the stamp in its transaction and evicts after it. Unlock only evicts, so a fresh sign-in works at once. The same instance rejects old JWTs immediately; other instances converge within 30 seconds.
+- **Role changes** therefore end every session of the account, including an administrator changing their own roles; the next sign-in carries the new roles.
+- **Availability.** If the account lookup fails, authentication fails closed (401) instead of trusting the token.
+
 ## Strict replay, logout and lost responses
 
 There is no replay grace period and no recovery of the replacement secret. A second use of a rotated token denies issuance and revokes its descendants. Two truly concurrent same-cookie HTTP refresh requests therefore produce exactly one success, but the losing request can revoke the winner's successor. This is intentional strict replay protection. Cooperating browser tabs avoid that duplicate request through the coordinator.
@@ -101,11 +113,12 @@ The public WebAssembly HttpClient has only the existing credentials handler, wit
 | Cancellation before commit | Rollback; no successful response | No credentials restored |
 | Cancellation after commit | No successful credential delivery; committed lineage remains intact | Explicit sign-in required |
 | Account lock/deactivate before refresh | Denial; presented family revoked; admin policy revokes all account sessions | Signed out |
-| Account lock after refresh linearizes | Committed replacement subsequently revoked | Existing access JWT lifetime remains unchanged |
+| Account lock after refresh linearizes | Committed replacement subsequently revoked | Existing access JWTs rejected at once on this instance, within 30 s elsewhere |
 | Family past its absolute lifetime | Denial; only the presented leaf revoked; no replay handling | Signed out; other sessions unaffected |
 | Security stamp changed after issuance | Denial; presented leaf revoked; legacy unbound token bound on first rotation instead | Signed out |
 | Password change with the caller's valid cookie | Other families revoked; caller rotated in the same transaction; fresh JWT in `payload.token` | Tab adopts the token under the lock; other tabs follow the rotated cookie |
-| Password change without a valid cookie | All account families revoked; no credential issued; presented cookie cleared | Current JWT lasts until expiry, then sign-in is required |
+| Password change without a valid cookie | All account families revoked; no credential issued; presented cookie cleared | Current JWT rejected at once (stamp changed); sign-in is required |
+| Role change, lock, deactivation or required password change | Stamp rotated; every family revoked; local cache evicted | Existing JWTs rejected; fresh sign-in required |
 | Logout overlaps rotation | Account lock serializes revocation of current descendant | Late response cannot restore local authentication |
 | Lock acquisition unavailable / cancelled / timed out | No credential POST | No simulated cross-tab mutex; sign-in requires supported Web Locks |
 | Observation request | No rotation, issuance, family revocation or demo TTL extension | Existing SSR read-only behavior preserved |
@@ -123,7 +136,7 @@ CI publishes security TRX results for PostgreSQL 16 and 17, full/runtime npm and
 - This PR is not deployment approval. C03 proxy attribution and unified routing remain separate work.
 - Origin Web Locks coordinate tabs of this WebAssembly origin. They do not coordinate distinct public origins, browser profiles or non-cooperating HTTP clients; server atomicity/replay protection remains authoritative.
 - Production observation remains disabled until separately approved server-only credential provisioning and HTTPS transport.
-- Already issued access JWTs remain valid for up to two hours. Immediate revocation through security-stamp validation in bearer authentication was approved on 2026-12-17 and ships as a separate change; until then a password change ends other sessions' refresh, not their current access token.
+- Access JWTs are invalidated by security-stamp validation: immediately on the instance that commits the account change and within 30 seconds on other instances. A token that is never revoked expires after the configured lifetime (default 15 minutes).
 - Strict replay and uncertain delivery favor security over silent session recovery. Fresh sign-in can be necessary after interrupted requests.
 - Existing payment, inventory, checkout, order, SSR/SEO and public URL contracts remain outside this change.
 

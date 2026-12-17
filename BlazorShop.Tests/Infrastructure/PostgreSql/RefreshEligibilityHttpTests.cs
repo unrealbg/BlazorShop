@@ -5,6 +5,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using System.Net.Http.Json;
     using System.Data.Common;
     using System.Security.Cryptography;
+    using System.IdentityModel.Tokens.Jwt;
     using System.Text.Json;
     using System.Threading.RateLimiting;
 
@@ -182,22 +183,31 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Fact]
-        public async Task LockDoesNotIntroduceImmediateAccessJwtRevocation()
+        public async Task Lock_ImmediatelyRejectsExistingAccessJwt_UnlockAndFreshLoginWorkAtOnce()
         {
+            // Owner-approved policy (WP2b): the security stamp invalidates access JWTs immediately.
             await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
             var user = await host.CreateUserAsync("User");
             var session = await host.LoginAsync(user);
             var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
+            using var warm = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+            Assert.Equal(HttpStatusCode.NoContent, warm.StatusCode);
             using var locked = await host.AdminAsync(admin, user.Id, "lock", new UserLockRequestDto());
             Assert.Equal(HttpStatusCode.OK, locked.StatusCode);
             using var existingAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
-            Assert.Equal(HttpStatusCode.NoContent, existingAccess.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, existingAccess.StatusCode);
             using var denied = await host.RefreshAsync(session);
             Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+            // The rejected request re-cached the locked state; unlock must evict it at once.
+            using var unlocked = await host.AdminAsync(admin, user.Id, "unlock");
+            Assert.Equal(HttpStatusCode.OK, unlocked.StatusCode);
+            var fresh = await host.LoginAsync(user);
+            using var freshAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", fresh);
+            Assert.Equal(HttpStatusCode.NoContent, freshAccess.StatusCode);
         }
 
         [Fact]
-        public async Task PasswordChange_ContinuesCallerFamily_RevokesOtherFamilies_RefreshUsesCurrentRole()
+        public async Task PasswordChange_ContinuesCallerFamily_RevokesOtherFamilies_RoleChangeRequiresFreshSignIn()
         {
             // Owner-approved policy (WP2a): a password change ends every other session; only the
             // caller's presented family continues, rotated and bound to the new account stamp.
@@ -215,9 +225,13 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             using var roles = await host.SendAsync(HttpMethod.Put, $"/api/admin/users/{user.Id}/roles", admin,
                 new UpdateUserRolesDto { Roles = ["Admin"] });
             Assert.Equal(HttpStatusCode.OK, roles.StatusCode);
+            // A role change rotates the stamp: the old JWT and refresh family end immediately and
+            // only a fresh sign-in carries the new role (WP2b).
             using var oldRole = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", session);
-            Assert.Equal(HttpStatusCode.Forbidden, oldRole.StatusCode);
-            var current = await host.RotateAsync(session);
+            Assert.Equal(HttpStatusCode.Unauthorized, oldRole.StatusCode);
+            using var staleRefresh = await host.RefreshAsync(session);
+            Assert.Equal(HttpStatusCode.BadRequest, staleRefresh.StatusCode);
+            var current = await host.LoginAsync(user, password: IdentityHttpHost.ChangedPassword);
             using var newRole = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", current);
             Assert.Equal(HttpStatusCode.OK, newRole.StatusCode);
         }
@@ -379,6 +393,110 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             Assert.NotNull(await host.RotateAsync(other));
         }
 
+        [Theory]
+        [InlineData(null, 15)]
+        [InlineData("5", 5)]
+        public async Task AccessJwt_ExpiresAtTheConfiguredLifetime(string? configuredMinutes, int expectedMinutes)
+        {
+            var settings = configuredMinutes is null
+                ? null
+                : new Dictionary<string, string?> { ["Runtime:Security:AccessTokenLifetimeMinutes"] = configuredMinutes };
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString, settings: settings);
+            var user = await host.CreateUserAsync("User");
+            var before = DateTime.UtcNow.AddSeconds(-1);
+            var session = await host.LoginAsync(user);
+            var after = DateTime.UtcNow.AddSeconds(1);
+
+            var jwt = new JwtSecurityTokenHandler().ReadJwtToken(session.AccessToken);
+            Assert.InRange(jwt.ValidTo, before.AddMinutes(expectedMinutes), after.AddMinutes(expectedMinutes));
+            Assert.Equal(await host.CurrentStampHashAsync(user), jwt.Claims.Single(claim => claim.Type == "sstamp").Value);
+            var rotated = new JwtSecurityTokenHandler().ReadJwtToken((await host.RotateAsync(session)).AccessToken);
+            Assert.True(rotated.ValidTo <= DateTime.UtcNow.AddMinutes(expectedMinutes).AddSeconds(1));
+        }
+
+        [Theory]
+        [InlineData("missing")]
+        [InlineData("mismatched")]
+        public async Task AccessJwt_WithoutTheCurrentStampClaim_IsRejected(string variant)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var session = await host.LoginAsync(user);
+            // A validly signed token for a real account, as issued before stamp binding existed
+            // or after the stamp changed.
+            var forged = host.SignAccessToken(user, "User", variant == "missing" ? null : new string('0', 64));
+
+            using var rejected = await host.SendAsync(HttpMethod.Get, "/test/customer", session with { AccessToken = forged });
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            using var accepted = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+            Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        }
+
+        [Fact]
+        public async Task PasswordChange_ImmediatelyRejectsPreviouslyIssuedAccessJwt_CallerContinues()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var attacker = await host.LoginAsync(user);
+            var caller = await host.LoginAsync(user);
+            // Warm the per-instance cache with the pre-change stamp.
+            using var warm = await host.SendAsync(HttpMethod.Get, "/test/customer", attacker);
+            Assert.Equal(HttpStatusCode.NoContent, warm.StatusCode);
+
+            using var response = await host.ChangePasswordAsync(caller, presentCookie: true);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var continued = await IdentityHttpHost.ReadPasswordChangeSessionAsync(response);
+
+            using var attackerAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", attacker);
+            Assert.Equal(HttpStatusCode.Unauthorized, attackerAccess.StatusCode);
+            using var callerOldAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", caller);
+            Assert.Equal(HttpStatusCode.Unauthorized, callerOldAccess.StatusCode);
+            using var callerNewAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", continued);
+            Assert.Equal(HttpStatusCode.NoContent, callerNewAccess.StatusCode);
+            using var attackerRefresh = await host.RefreshAsync(attacker);
+            Assert.Equal(HttpStatusCode.BadRequest, attackerRefresh.StatusCode);
+        }
+
+        [Theory]
+        [InlineData("lock")]
+        [InlineData("deactivate")]
+        [InlineData("roles")]
+        [InlineData("require-password-change")]
+        public async Task AdminSessionEndingAction_RotatesStamp_RevokesRefresh_AndRejectsAccessJwtImmediately(string action)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var first = await host.LoginAsync(user);
+            var second = await host.LoginAsync(user);
+            var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
+            var stampBefore = await host.CurrentStampHashAsync(user);
+            using var warm = await host.SendAsync(HttpMethod.Get, "/test/customer", first);
+            Assert.Equal(HttpStatusCode.NoContent, warm.StatusCode);
+
+            using var changed = action switch
+            {
+                "lock" => await host.AdminAsync(admin, user.Id, "lock", new UserLockRequestDto()),
+                "deactivate" => await host.SendAsync(HttpMethod.Delete, $"/api/admin/users/{user.Id}", admin),
+                "roles" => await host.SendAsync(HttpMethod.Put, $"/api/admin/users/{user.Id}/roles", admin,
+                    new UpdateUserRolesDto { Roles = ["Admin"] }),
+                _ => await host.AdminAsync(admin, user.Id, "require-password-change"),
+            };
+            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+
+            Assert.NotEqual(stampBefore, await host.CurrentStampHashAsync(user));
+            await host.AssertAllRevokedAsync(user);
+            foreach (var session in new[] { first, second })
+            {
+                using var access = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+                Assert.Equal(HttpStatusCode.Unauthorized, access.StatusCode);
+                using var refresh = await host.RefreshAsync(session);
+                Assert.Equal(HttpStatusCode.BadRequest, refresh.StatusCode);
+            }
+
+            using var adminAccess = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", admin);
+            Assert.Equal(HttpStatusCode.OK, adminAccess.StatusCode);
+        }
+
         [Fact]
         public async Task LockBetweenEligibilityAndInsert_CannotIssueReplacement()
         {
@@ -498,7 +616,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
 
             public static async Task<IdentityHttpHost> CreateAsync(string connectionString, IInterceptor? interceptor = null,
                 bool requireAccount = true, bool requireEmail = true, string? observationKey = null, bool demoEnabled = false,
-                Action<IServiceCollection>? configureServices = null)
+                Action<IServiceCollection>? configureServices = null, IDictionary<string, string?>? settings = null)
             {
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
                 {
@@ -524,6 +642,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     ["SessionObservation:ServiceKey"] = observationKey,
                     ["Stripe:Enabled"] = "false",
                 });
+                if (settings is not null) builder.Configuration.AddInMemoryCollection(settings);
                 builder.Services.AddApplication(builder.Configuration);
                 builder.Services.AddInfrastructure(builder.Configuration);
                 builder.Services.AddOptions<SessionObservationOptions>()
@@ -712,6 +831,20 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 var stamp = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
                     .Where(item => item.Id == user.Id).Select(item => item.SecurityStamp).SingleAsync();
                 return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp ?? string.Empty)));
+            }
+
+            // Signs an access JWT with the host's real key, for tokens the API would never issue.
+            public string SignAccessToken(TestUser user, string role, string? stampHash)
+            {
+                var claims = new List<System.Security.Claims.Claim>
+                {
+                    new(System.Security.Claims.ClaimTypes.NameIdentifier, user.Id),
+                    new(System.Security.Claims.ClaimTypes.Email, user.Email),
+                    new(System.Security.Claims.ClaimTypes.Role, role),
+                };
+                if (stampHash is not null) claims.Add(new("sstamp", stampHash));
+                return new BlazorShop.Infrastructure.Repositories.Authentication.AppTokenManager(
+                    null!, app.Services.GetRequiredService<IConfiguration>(), null!).GenerateAccessToken(claims);
             }
 
             public async Task<int> ActiveTokenCountAsync(TestUser user)
