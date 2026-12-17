@@ -17,6 +17,8 @@
 
         Task<ServiceResponse> ChangePassword(PasswordChangeModel changePasswordDto);
 
+        Task<ServiceResponse> CompleteRequiredPasswordChange(string ticket, PasswordChangeModel model);
+
         Task<ServiceResponse> ConfirmEmail(string userId, string token);
 
         Task<ServiceResponse> UpdateProfile(UpdateProfileModel model);

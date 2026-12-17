@@ -58,7 +58,7 @@ Owner decision (2026-12-17): the account `SecurityStamp` is the single invalidat
 - **Cache.** The account state is cached per instance in `IMemoryCache` for 30 seconds, keyed by (demo session id or empty, user id), so demo workspaces and the normal store never share or evict each other's entries. A cache miss reads through the request's `AppDbContext`, so demo requests read their isolated workspace. An eviction records a watermark; a read that started before it is not cached, so a lookup racing the commit cannot restore the old stamp.
 - **Stamp rotation.** Admin lock, deactivation, role change (when roles actually change) and "require password change" rotate the stamp, revoke every refresh family and evict the local cache entry. Password change rotates the stamp in its transaction and evicts after it. Unlock only evicts, so a fresh sign-in works at once. The same instance rejects old JWTs immediately; other instances converge within 30 seconds.
 - **Role changes** therefore end every session of the account, including an administrator changing their own roles; the next sign-in carries the new roles.
-- **Availability.** If the account lookup fails, authentication fails closed (401) instead of trusting the token.
+- **Availability.** If the account lookup fails, the request fails closed without being authenticated: the exception reaches the exception middleware and the response is HTTP 500, not 401. A transient database error therefore does not look like a revoked token, and clients do not discard their sessions (`AccessTokenValidationFailureTests`).
 
 ## Strict replay, logout and lost responses
 

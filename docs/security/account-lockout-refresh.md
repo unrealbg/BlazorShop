@@ -83,6 +83,32 @@ lockout is enforced from the cached state within the same 30 seconds. Access JWT
 expire after `Runtime:Security:AccessTokenLifetimeMinutes` (default 15). See
 [atomic refresh rotation](atomic-refresh-rotation.md#access-jwt-lifetime-and-immediate-invalidation).
 
+## Required password change
+
+An administrator's "require password change" sets `RequirePasswordChange`, rotates the
+security stamp and revokes every session. At login the flag is checked only after the
+password was verified for a sign-in-eligible account (not locked out, confirmed when
+required). A wrong password, a locked-out or an unconfirmed account receives the normal
+response, so the flag is never disclosed. A flagged account receives HTTP 400 with
+`requiresPasswordChange: true` and a `passwordChangeTicket`, and no access token, refresh
+token or cookie.
+
+The ticket is a purpose-bound, time-limited Data Protection payload
+(`BlazorShop.Authentication.RequiredPasswordChange.v1`, 10 minutes) that binds the user id,
+the security-stamp hash at issuance and the demo scope. It is never logged and the Web
+client keeps it only in component memory. `POST /api/authentication/required-password-change`
+(anonymous, `AuthApi` rate limit, `no-store`) accepts the ticket with the current and new
+passwords. Under the account lock, in one transaction, it re-checks the flag, eligibility
+and stamp binding, changes the password (rotating the stamp), clears the flag and revokes
+every refresh token; it then evicts the validation cache and issues no session. Because the
+stamp rotates, a ticket works once. An expired, tampered, foreign-scope or stale ticket and a
+wrong current password all receive the same HTTP 400 and change nothing.
+
+Data Protection keys use the host default: in the production container that is
+`/root/.aspnet/DataProtection-Keys`, mounted from the `blazorshop-data-protection-keys`
+volume (`compose.production.yml`), so outstanding tickets survive a restart. Keys are not
+encrypted at rest by the application.
+
 ## Framework references
 
 - [Identity sign-in eligibility](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.identity.signinmanager-1.cansigninasync?view=aspnetcore-10.0)

@@ -20,9 +20,11 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using BlazorShop.Application.Options;
     using BlazorShop.Domain.Entities.Identity;
     using BlazorShop.Infrastructure;
+    using BlazorShop.Infrastructure.Authentication;
     using BlazorShop.Infrastructure.Data;
 
     using Microsoft.AspNetCore.Builder;
+    using Microsoft.AspNetCore.DataProtection;
     using Microsoft.AspNetCore.Hosting;
     using Microsoft.AspNetCore.Identity;
     using Microsoft.AspNetCore.TestHost;
@@ -498,6 +500,147 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Fact]
+        public async Task RequiredPasswordChange_WrongPassword_ReturnsTheGenericLoginError_WithoutTicket()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+
+            using var response = await host.LoginRawAsync(user, "Incorrect-password-123!");
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("Invalid credentials.", body.RootElement.GetProperty("message").GetString());
+            Assert.False(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("passwordChangeTicket").ValueKind);
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+        }
+
+        [Theory]
+        [InlineData("locked-out")]
+        [InlineData("unconfirmed")]
+        public async Task RequiredPasswordChange_IneligibleAccount_DoesNotReceiveATicket(string state)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+            if (state == "locked-out") await host.LockOutAsync(user);
+            else await host.SetConfirmationAsync(user, false);
+
+            using var response = await host.LoginRawAsync(user, IdentityHttpHost.Password);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.False(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("passwordChangeTicket").ValueKind);
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+        }
+
+        [Fact]
+        public async Task RequiredPasswordChange_ValidPassword_ReturnsTicket_WithoutTokenOrCookie()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+
+            using var response = await host.LoginRawAsync(user, IdentityHttpHost.Password);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.False(body.RootElement.GetProperty("success").GetBoolean());
+            Assert.True(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+            Assert.False(string.IsNullOrWhiteSpace(body.RootElement.GetProperty("passwordChangeTicket").GetString()));
+            Assert.True(string.IsNullOrEmpty(body.RootElement.GetProperty("token").GetString()));
+            Assert.True(string.IsNullOrEmpty(body.RootElement.GetProperty("refreshToken").GetString()));
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+            Assert.Equal(0, await host.TokenCountAsync(user));
+        }
+
+        [Fact]
+        public async Task RequiredPasswordChange_AdminFlag_TicketCompletion_ClearsFlagRotatesStampAndAllowsNewLogin()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var existing = await host.LoginAsync(user);
+            var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
+            using var flagged = await host.AdminAsync(admin, user.Id, "require-password-change");
+            Assert.Equal(HttpStatusCode.OK, flagged.StatusCode);
+            var ticket = await host.LoginForPasswordChangeTicketAsync(user);
+            var stampBefore = await host.CurrentStampHashAsync(user);
+
+            using var completed = await host.CompleteRequiredPasswordChangeAsync(ticket);
+
+            Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+            Assert.False(completed.Headers.Contains("Set-Cookie"));
+            using (var body = JsonDocument.Parse(await completed.Content.ReadAsStringAsync()))
+            {
+                Assert.True(body.RootElement.GetProperty("success").GetBoolean());
+                Assert.False(body.RootElement.TryGetProperty("token", out _));
+            }
+
+            Assert.False(await host.RequiresPasswordChangeAsync(user));
+            Assert.NotEqual(stampBefore, await host.CurrentStampHashAsync(user));
+            await host.AssertAllRevokedAsync(user);
+            using var oldRefresh = await host.RefreshAsync(existing);
+            Assert.Equal(HttpStatusCode.BadRequest, oldRefresh.StatusCode);
+            await host.AssertLoginDeniedAsync(user);
+            var session = await host.LoginAsync(user, password: IdentityHttpHost.ChangedPassword);
+            using var access = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+            Assert.Equal(HttpStatusCode.NoContent, access.StatusCode);
+        }
+
+        [Fact]
+        public async Task RequiredPasswordChange_TicketIsSingleUse()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+            var ticket = await host.LoginForPasswordChangeTicketAsync(user);
+            using var first = await host.CompleteRequiredPasswordChangeAsync(ticket);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            // Even with the flag set again, the old ticket is bound to the superseded stamp.
+            await host.SetRequirePasswordChangeAsync(user);
+
+            using var replay = await host.CompleteRequiredPasswordChangeAsync(ticket,
+                currentPassword: IdentityHttpHost.ChangedPassword, newPassword: "Replayed-isolated-password-789!");
+
+            Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+            Assert.True(await host.RequiresPasswordChangeAsync(user));
+        }
+
+        [Theory]
+        [InlineData("expired")]
+        [InlineData("tampered")]
+        [InlineData("wrong-demo-scope")]
+        [InlineData("wrong-current-password")]
+        public async Task RequiredPasswordChange_InvalidCompletion_FailsAndKeepsTheFlag(string variant)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+            var stampBefore = await host.CurrentStampHashAsync(user);
+            var valid = await host.LoginForPasswordChangeTicketAsync(user);
+            var ticket = variant switch
+            {
+                "expired" => await host.IssueTicketAsync(user,
+                    issuedAt: DateTimeOffset.UtcNow - PasswordChangeTicketService.Lifetime - TimeSpan.FromSeconds(1)),
+                "tampered" => valid[..^2] + (valid[^2] == 'A' ? 'B' : 'A') + valid[^1],
+                "wrong-demo-scope" => await host.IssueTicketAsync(user, demoSessionId: "another-demo-session"),
+                _ => valid,
+            };
+
+            using var response = await host.CompleteRequiredPasswordChangeAsync(ticket,
+                currentPassword: variant == "wrong-current-password" ? "Incorrect-password-123!" : IdentityHttpHost.Password);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.True(await host.RequiresPasswordChangeAsync(user));
+            Assert.Equal(stampBefore, await host.CurrentStampHashAsync(user));
+            // The valid ticket still works afterwards: a failed attempt does not consume it.
+            using var retry = await host.CompleteRequiredPasswordChangeAsync(valid);
+            Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        }
+
+        [Fact]
         public async Task LockBetweenEligibilityAndInsert_CannotIssueReplacement()
         {
             var barrier = new IssuanceBarrier();
@@ -660,6 +803,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 builder.Services.AddControllers().AddApplicationPart(typeof(AuthenticationController).Assembly);
                 builder.Services.AddRateLimiter(options => options.AddPolicy("AuthApi",
                     _ => RateLimitPartition.GetNoLimiter("isolated-test")));
+                // Keys stay in memory: tests never write a key ring to the machine profile.
+                builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 configureServices?.Invoke(builder.Services);
                 var app = builder.Build();
                 app.UseMiddleware<SessionObservationGate>();
@@ -845,6 +990,85 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 if (stampHash is not null) claims.Add(new("sstamp", stampHash));
                 return new BlazorShop.Infrastructure.Repositories.Authentication.AppTokenManager(
                     null!, app.Services.GetRequiredService<IConfiguration>(), null!).GenerateAccessToken(claims);
+            }
+
+            public async Task<HttpResponseMessage> LoginRawAsync(TestUser user, string password) =>
+                await client.PostAsJsonAsync("/api/authentication/login", new LoginUser { Email = user.Email, Password = password });
+
+            public async Task<string> LoginForPasswordChangeTicketAsync(TestUser user)
+            {
+                using var response = await LoginRawAsync(user, Password);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.True(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+                var ticket = body.RootElement.GetProperty("passwordChangeTicket").GetString();
+                Assert.False(string.IsNullOrWhiteSpace(ticket));
+                return ticket!;
+            }
+
+            public async Task<HttpResponseMessage> CompleteRequiredPasswordChangeAsync(string ticket, string currentPassword = Password,
+                string newPassword = ChangedPassword) =>
+                await client.PostAsJsonAsync("/api/authentication/required-password-change", new CompleteRequiredPasswordChange
+                {
+                    Ticket = ticket,
+                    CurrentPassword = currentPassword,
+                    NewPassword = newPassword,
+                    ConfirmPassword = newPassword,
+                });
+
+            // Issues a ticket with this host's key ring at another time or for another demo scope.
+            public async Task<string> IssueTicketAsync(TestUser user, DateTimeOffset? issuedAt = null, string? demoSessionId = null)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var stored = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                var service = new BlazorShop.Infrastructure.Authentication.PasswordChangeTicketService(
+                    app.Services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
+                    new FixedDemoScope(demoSessionId),
+                    new FixedTime(issuedAt ?? DateTimeOffset.UtcNow));
+                return service.Issue(stored);
+            }
+
+            public async Task SetRequirePasswordChangeAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+                var stored = await users.FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                stored.RequirePasswordChange = true;
+                Assert.True((await users.UpdateAsync(stored)).Succeeded);
+            }
+
+            public async Task<bool> RequiresPasswordChangeAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+                    .Where(item => item.Id == user.Id).Select(item => item.RequirePasswordChange).SingleAsync();
+            }
+
+            public async Task LockOutAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+                var stored = await users.FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                Assert.True((await users.SetLockoutEndDateAsync(stored, DateTimeOffset.UtcNow.AddHours(1))).Succeeded);
+            }
+
+            private sealed class FixedDemoScope(string? sessionId) : BlazorShop.Application.Services.Contracts.Demo.IDemoRequestContext
+            {
+                public bool IsDemo => sessionId is not null;
+
+                public string? SessionId => sessionId;
+
+                public void EndAfterRequest()
+                {
+                }
+            }
+
+            private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+            {
+                public override DateTimeOffset GetUtcNow() => now;
             }
 
             public async Task<int> ActiveTokenCountAsync(TestUser user)

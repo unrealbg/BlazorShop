@@ -164,6 +164,25 @@
 
 
         /// <summary>
+        /// Completes a password change an administrator required, using the single-use ticket the
+        /// login response returned after verifying the current password. Issues no session.
+        /// </summary>
+        /// <param name="request">The ticket and the current and new passwords.</param>
+        /// <returns>The result of the password change.</returns>
+        [HttpPost("required-password-change")]
+        [AllowAnonymous]
+        [EnableRateLimiting("AuthApi")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> CompleteRequiredPasswordChange([FromBody] CompleteRequiredPasswordChange request)
+        {
+            var result = await _authenticationService.CompleteRequiredPasswordChange(
+                request,
+                GetClientIpAddress(),
+                HttpContext.RequestAborted);
+            return result.Success ? this.Ok(result) : this.BadRequest(result);
+        }
+
+        /// <summary>
         ///  Confirm the email of the user
         /// </summary>
         /// <param name="userId"></param>
@@ -257,7 +276,11 @@
 
         private static LoginResponse SanitizeLoginResponse(LoginResponse response)
         {
-            return response with { RefreshToken = string.Empty };
+            // The refresh credential travels only in the HttpOnly cookie. A password-change ticket
+            // is returned only on the verified required-change path, never with a token.
+            return response.RequiresPasswordChange
+                ? response with { RefreshToken = string.Empty, Token = string.Empty }
+                : response with { RefreshToken = string.Empty, PasswordChangeTicket = null };
         }
     }
 }

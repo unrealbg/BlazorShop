@@ -62,12 +62,13 @@
             if (result is null || !result.IsSuccessStatusCode)
             {
                 string errorMessage = "An error occurred.";
+                LoginResponse? errorResponse = null;
 
                 if (result?.Content != null)
                 {
                     try
                     {
-                        var errorResponse = await result.Content.ReadFromJsonAsync<LoginResponse>();
+                        errorResponse = await result.Content.ReadFromJsonAsync<LoginResponse>();
                         if (errorResponse != null && !string.IsNullOrWhiteSpace(errorResponse.Message))
                         {
                             errorMessage = errorResponse.Message;
@@ -79,7 +80,15 @@
                     }
                 }
 
-                return new LoginResponse(Message: errorMessage);
+                var passwordChangeTicket = errorResponse?.RequiresPasswordChange == true
+                    && !string.IsNullOrWhiteSpace(errorResponse.PasswordChangeTicket)
+                        ? errorResponse.PasswordChangeTicket
+                        : null;
+                return new LoginResponse(Message: errorMessage)
+                {
+                    RequiresPasswordChange = passwordChangeTicket is not null,
+                    PasswordChangeTicket = passwordChangeTicket,
+                };
             }
 
             return await _apiCallHelper.GetServiceResponse<LoginResponse>(result);
@@ -171,6 +180,47 @@
             return result is null || !result.IsSuccessStatusCode
                        ? _apiCallHelper.ConnectionError()
                        : await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
+        }
+
+        public async Task<ServiceResponse> CompleteRequiredPasswordChange(string ticket, PasswordChangeModel model)
+        {
+            // Anonymous: the user has no session until the required password change is done.
+            var client = _httpClientHelper.GetPublicClient();
+            var currentApiCall = new ApiCall
+            {
+                Route = Constant.Authentication.RequiredPasswordChange,
+                Type = Constant.ApiCallType.Post,
+                Client = client,
+                Id = null!,
+                Model = new
+                {
+                    ticket,
+                    currentPassword = model.CurrentPassword,
+                    newPassword = model.NewPassword,
+                    confirmPassword = model.ConfirmPassword,
+                },
+            };
+
+            var result = await _apiCallHelper.ApiCallTypeCall<object>(currentApiCall);
+            if (result is null || !result.IsSuccessStatusCode)
+            {
+                try
+                {
+                    var errorResponse = result?.Content is null ? null : await result.Content.ReadFromJsonAsync<ServiceResponse>();
+                    if (errorResponse is not null && !string.IsNullOrWhiteSpace(errorResponse.Message))
+                    {
+                        return errorResponse with { Success = false };
+                    }
+                }
+                catch (Exception)
+                {
+                    // Fall through to the connection error below.
+                }
+
+                return _apiCallHelper.ConnectionError();
+            }
+
+            return await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
         }
 
         public async Task<ServiceResponse> ConfirmEmail(string userId, string token)

@@ -3,6 +3,7 @@ namespace BlazorShop.Tests.Presentation.Services.Authentication
     using System.Net;
     using System.Net.Http.Json;
 
+    using BlazorShop.Web.Shared;
     using BlazorShop.Web.Shared.Helper.Contracts;
     using BlazorShop.Web.Shared.Models;
     using BlazorShop.Web.Shared.Models.Authentication;
@@ -138,6 +139,81 @@ namespace BlazorShop.Tests.Presentation.Services.Authentication
             Assert.NotNull(result);
             Assert.False(result.Success);
             Assert.Equal("Invalid credentials.", result.Message);
+        }
+
+        [Theory]
+        [InlineData(true, "issued-ticket", true)]
+        [InlineData(false, "issued-ticket", false)]
+        [InlineData(true, "", false)]
+        public async Task LoginUser_PropagatesTheRequiredPasswordChangeTicketOnlyWhenFlagged(bool flagged, string ticket, bool expected)
+        {
+            var user = new LoginUser { Email = "john@example.com", Password = "Password123" };
+            var apiCallResult = new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = JsonContent.Create(new
+                {
+                    success = false,
+                    message = "You must change your password before signing in.",
+                    requiresPasswordChange = flagged,
+                    passwordChangeTicket = ticket,
+                }),
+            };
+            this._httpClientHelperMock.Setup(h => h.GetPublicClient()).Returns(new HttpClient());
+            this._apiCallHelperMock.Setup(a => a.ApiCallTypeCall<LoginUser>(It.IsAny<ApiCall>())).ReturnsAsync(apiCallResult);
+
+            var result = await this._authenticationService.LoginUser(user);
+
+            Assert.False(result.Success);
+            Assert.Equal("You must change your password before signing in.", result.Message);
+            Assert.Equal(expected, result.RequiresPasswordChange);
+            Assert.Equal(expected ? ticket : null, result.PasswordChangeTicket);
+        }
+
+        [Fact]
+        public async Task CompleteRequiredPasswordChange_PostsTicketAnonymouslyToTheCompletionRoute()
+        {
+            var publicClient = new HttpClient();
+            var apiCallResult = new HttpResponseMessage(HttpStatusCode.OK);
+            ApiCall? sent = null;
+            this._httpClientHelperMock.Setup(h => h.GetPublicClient()).Returns(publicClient);
+            this._apiCallHelperMock.Setup(a => a.ApiCallTypeCall<object>(It.IsAny<ApiCall>()))
+                .Callback<ApiCall>(call => sent = call)
+                .ReturnsAsync(apiCallResult);
+            this._apiCallHelperMock.Setup(a => a.GetServiceResponse<ServiceResponse>(apiCallResult))
+                .ReturnsAsync(new ServiceResponse(true, "Password changed successfully. Please sign in with your new password."));
+
+            var result = await this._authenticationService.CompleteRequiredPasswordChange("ticket-value", new PasswordChangeModel
+            {
+                CurrentPassword = "Current123!",
+                NewPassword = "Changed123!",
+                ConfirmPassword = "Changed123!",
+            });
+
+            Assert.True(result.Success);
+            Assert.NotNull(sent);
+            Assert.Equal(Constant.Authentication.RequiredPasswordChange, sent.Route);
+            Assert.Equal(Constant.ApiCallType.Post, sent.Type);
+            Assert.Same(publicClient, sent.Client);
+            var body = System.Text.Json.JsonSerializer.SerializeToElement(sent.Model);
+            Assert.Equal("ticket-value", body.GetProperty("ticket").GetString());
+            Assert.Equal("Changed123!", body.GetProperty("newPassword").GetString());
+            this._httpClientHelperMock.Verify(h => h.GetPrivateClientAsync(), Times.Never);
+        }
+
+        [Fact]
+        public async Task CompleteRequiredPasswordChange_ReturnsTheServerFailureMessage()
+        {
+            var apiCallResult = new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = JsonContent.Create(new { success = false, message = "The password could not be changed." }),
+            };
+            this._httpClientHelperMock.Setup(h => h.GetPublicClient()).Returns(new HttpClient());
+            this._apiCallHelperMock.Setup(a => a.ApiCallTypeCall<object>(It.IsAny<ApiCall>())).ReturnsAsync(apiCallResult);
+
+            var result = await this._authenticationService.CompleteRequiredPasswordChange("ticket-value", new PasswordChangeModel());
+
+            Assert.False(result.Success);
+            Assert.Equal("The password could not be changed.", result.Message);
         }
 
         [Fact]

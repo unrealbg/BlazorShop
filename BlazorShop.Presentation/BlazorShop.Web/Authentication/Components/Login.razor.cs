@@ -17,10 +17,18 @@
 
         private string _message = string.Empty;
 
+        // The single-use ticket lives only in this component's memory: never in the URL, history
+        // or browser storage. Leaving the page or "Back to sign in" discards it.
+        private string? _passwordChangeTicket;
+
         [Parameter]
         public string Route { get; set; } = null!;
 
         public LoginUser User { get; set; } = new();
+
+        public PasswordChangeModel RequiredPasswordChange { get; set; } = new();
+
+        private bool RequiresPasswordChange => _passwordChangeTicket is not null;
 
         [Inject] private BlazorShop.Web.Authentication.Providers.IAuthenticationSessionCoordinator SessionCoordinator { get; set; } = default!;
 
@@ -82,6 +90,13 @@
 
             if (!result.Success)
             {
+                if (result.RequiresPasswordChange && !string.IsNullOrWhiteSpace(result.PasswordChangeTicket))
+                {
+                    _passwordChangeTicket = result.PasswordChangeTicket;
+                    RequiredPasswordChange = new();
+                    User.Password = string.Empty;
+                }
+
                 _message = string.IsNullOrWhiteSpace(result.Message) ? "Unable to sign you in right now." : result.Message;
                 _alertType = "danger";
                 return;
@@ -98,6 +113,49 @@
 
             this.NotificationService.NotifySuccess(successMessage, "Signed in", NotificationKind.Authentication, link: inboxLink);
             if (await SessionCoordinator.IsCurrentAsync()) this.NavigationManager.NavigateTo(targetRoute);
+        }
+
+        private async Task CompleteRequiredPasswordChangeAsync()
+        {
+            await _loginGate.RunAsync(async () =>
+            {
+                var ticket = _passwordChangeTicket;
+                if (ticket is null)
+                {
+                    return;
+                }
+
+                await ResetStatusAsync();
+                var response = await this.AuthenticationService.CompleteRequiredPasswordChange(ticket, RequiredPasswordChange);
+                if (!response.Success)
+                {
+                    // The ticket stays valid until it expires, so a mistyped current password can be retried.
+                    _message = string.IsNullOrWhiteSpace(response.Message) ? "Unable to change your password right now." : response.Message;
+                    _alertType = "danger";
+                    return;
+                }
+
+                ClearRequiredPasswordChange();
+                _message = string.IsNullOrWhiteSpace(response.Message)
+                    ? "Password changed successfully. Please sign in with your new password."
+                    : response.Message;
+                _alertType = "success";
+                this.NotificationService.NotifySuccess(_message, "Password updated", NotificationKind.Authentication, addToInbox: false);
+            });
+        }
+
+        private void CancelRequiredPasswordChange()
+        {
+            ClearRequiredPasswordChange();
+            _message = string.Empty;
+            _alertType = string.Empty;
+        }
+
+        private void ClearRequiredPasswordChange()
+        {
+            _passwordChangeTicket = null;
+            RequiredPasswordChange = new();
+            User.Password = string.Empty;
         }
 
         private async Task ResetStatusAsync()

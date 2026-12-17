@@ -46,6 +46,7 @@
             public const string ReviveToke = "authentication/refresh-token";
             public const string Logout = "authentication/logout";
             public const string ChangePassword = "authentication/change-password";
+            public const string RequiredPasswordChange = "authentication/required-password-change";
             public const string ConfirmEmail = "authentication/confirm-email";
             public const string UpdateProfile = "authentication/update-profile";
             public const string StartDemo = "demo/sessions";

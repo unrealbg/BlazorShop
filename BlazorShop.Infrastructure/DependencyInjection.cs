@@ -185,6 +185,9 @@
             services.AddSingleton<IAccessTokenValidationCache>(
                 serviceProvider => serviceProvider.GetRequiredService<AccessTokenValidationCache>());
             services.AddScoped<IAccessTokenValidator, AccessTokenValidator>();
+            // Uses the host's existing Data Protection key ring; the call only ensures registration.
+            services.AddDataProtection();
+            services.AddSingleton<IPasswordChangeTicketService, PasswordChangeTicketService>();
 
             services.AddOptions<StripeOptions>()
                 .Bind(config.GetSection(StripeOptions.SectionName));

@@ -38,6 +38,8 @@ namespace BlazorShop.Tests.Application.Services.Authentication
         private readonly Mock<IEmailService> _emailServiceMock;
         private readonly Mock<IRegistrationConfirmationStore> _confirmationStoreMock = new();
         private readonly Mock<IAccessTokenValidationCache> _accessTokenValidationCacheMock = new();
+        private readonly Mock<IValidator<CompleteRequiredPasswordChange>> _requiredPasswordChangeValidatorMock = new();
+        private readonly Mock<IPasswordChangeTicketService> _passwordChangeTicketsMock = new();
 
         public AuthenticationServiceTests()
         {
@@ -72,7 +74,137 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 _emailServiceMock.Object,
                 _confirmationStoreMock.Object,
                 Options.Create(identityConfirmationOptions ?? new IdentityConfirmationOptions()),
-                _accessTokenValidationCacheMock.Object);
+                _accessTokenValidationCacheMock.Object,
+                _requiredPasswordChangeValidatorMock.Object,
+                _passwordChangeTicketsMock.Object);
+        }
+
+        [Fact]
+        public async Task LoginUser_WhenPasswordChangeIsRequired_ReturnsTicketAndIssuesNoCredential()
+        {
+            var loginUser = new LoginUser { Email = "test@example.com", Password = "Password123" };
+            var appUser = new AppUser { Id = "userId", Email = loginUser.Email, EmailConfirmed = true, RequirePasswordChange = true };
+            _validationServiceMock.Setup(v => v.ValidateAsync(loginUser, _loginUserValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
+            _mapperMock.Setup(m => m.Map<AppUser>(loginUser)).Returns(new AppUser { Email = loginUser.Email });
+            _userManagerMock.Setup(u => u.GetUserByEmailAsync(loginUser.Email)).ReturnsAsync(appUser);
+            _userManagerMock.Setup(u => u.LoginUserAsync(It.IsAny<AppUser>())).ReturnsAsync(new UserLoginResult(true));
+            _passwordChangeTicketsMock.Setup(t => t.Issue(appUser)).Returns("issued-ticket");
+
+            var result = await _authenticationService.LoginUser(loginUser);
+
+            Assert.False(result.Success);
+            Assert.True(result.RequiresPasswordChange);
+            Assert.Equal("issued-ticket", result.PasswordChangeTicket);
+            Assert.True(string.IsNullOrEmpty(result.Token));
+            Assert.True(string.IsNullOrEmpty(result.RefreshToken));
+            _userManagerMock.Verify(u => u.GetUserClaimsAsync(It.IsAny<string>()), Times.Never);
+            _tokenManagerMock.Verify(t => t.GenerateAccessToken(It.IsAny<List<Claim>>()), Times.Never);
+            _tokenManagerMock.Verify(t => t.AddRefreshTokenAsync(It.IsAny<RefreshToken>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData("wrong-password")]
+        [InlineData("locked-out")]
+        public async Task LoginUser_WhenPasswordOrEligibilityFails_DoesNotDiscloseTheRequiredChange(string scenario)
+        {
+            var loginUser = new LoginUser { Email = "test@example.com", Password = "Password123" };
+            var appUser = new AppUser { Id = "userId", Email = loginUser.Email, EmailConfirmed = true, RequirePasswordChange = true };
+            _validationServiceMock.Setup(v => v.ValidateAsync(loginUser, _loginUserValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
+            _mapperMock.Setup(m => m.Map<AppUser>(loginUser)).Returns(new AppUser { Email = loginUser.Email });
+            _userManagerMock.Setup(u => u.GetUserByEmailAsync(loginUser.Email)).ReturnsAsync(appUser);
+            _userManagerMock.Setup(u => u.LoginUserAsync(It.IsAny<AppUser>()))
+                .ReturnsAsync(new UserLoginResult(false, IsLockedOut: scenario == "locked-out"));
+
+            var result = await _authenticationService.LoginUser(loginUser);
+
+            Assert.False(result.Success);
+            Assert.False(result.RequiresPasswordChange);
+            Assert.Null(result.PasswordChangeTicket);
+            _passwordChangeTicketsMock.Verify(t => t.Issue(It.IsAny<AppUser>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task CompleteRequiredPasswordChange_WithUnreadableTicket_FailsWithoutTouchingTheAccount()
+        {
+            var request = RequiredChangeRequest();
+            _validationServiceMock.Setup(v => v.ValidateAsync(request, _requiredPasswordChangeValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
+            _passwordChangeTicketsMock.Setup(t => t.Read(request.Ticket)).Returns((PasswordChangeTicket?)null);
+
+            var result = await _authenticationService.CompleteRequiredPasswordChange(request);
+
+            Assert.False(result.Success);
+            _tokenManagerMock.Verify(t => t.ChangePasswordAndRotateSessionAsync(It.IsAny<string>(), It.IsAny<string?>(),
+                It.IsAny<Func<Task<bool>>>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+            _accessTokenValidationCacheMock.Verify(cache => cache.Evict(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task CompleteRequiredPasswordChange_ClearsFlagWithThePasswordUpdate_AndEvictsValidationCache()
+        {
+            var request = RequiredChangeRequest();
+            var ticket = new PasswordChangeTicket("userId", "stamp-hash", string.Empty);
+            var user = new AppUser { Id = "userId", Email = "test@example.com", RequirePasswordChange = true };
+            bool? flagWhenPasswordWasSaved = null;
+            SetupRequiredChange(request, ticket, user);
+            _userManagerMock.Setup(u => u.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword))
+                .Callback(() => flagWhenPasswordWasSaved = user.RequirePasswordChange)
+                .ReturnsAsync(true);
+
+            var result = await _authenticationService.CompleteRequiredPasswordChange(request, "203.0.113.5");
+
+            Assert.True(result.Success, result.Message);
+            Assert.False(flagWhenPasswordWasSaved);
+            Assert.False(user.RequirePasswordChange);
+            _accessTokenValidationCacheMock.Verify(cache => cache.Evict("userId", null), Times.Once);
+        }
+
+        [Theory]
+        [InlineData("flag-already-cleared")]
+        [InlineData("stamp-changed")]
+        [InlineData("not-eligible")]
+        [InlineData("wrong-current-password")]
+        public async Task CompleteRequiredPasswordChange_StaleTicketOrWrongPassword_ChangesNothing(string scenario)
+        {
+            var request = RequiredChangeRequest();
+            var ticket = new PasswordChangeTicket("userId", "stamp-hash", string.Empty);
+            var user = new AppUser { Id = "userId", Email = "test@example.com", RequirePasswordChange = scenario != "flag-already-cleared" };
+            SetupRequiredChange(request, ticket, user, boundToStamp: scenario != "stamp-changed", eligible: scenario != "not-eligible");
+            _userManagerMock.Setup(u => u.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)).ReturnsAsync(false);
+
+            var result = await _authenticationService.CompleteRequiredPasswordChange(request);
+
+            Assert.False(result.Success);
+            Assert.Equal(scenario != "flag-already-cleared", user.RequirePasswordChange);
+            _accessTokenValidationCacheMock.Verify(cache => cache.Evict(It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+            if (scenario != "wrong-current-password")
+            {
+                _userManagerMock.Verify(u => u.ChangePasswordAsync(It.IsAny<AppUser>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            }
+        }
+
+        private static CompleteRequiredPasswordChange RequiredChangeRequest() => new()
+        {
+            Ticket = "ticket",
+            CurrentPassword = "OldPassword123!",
+            NewPassword = "NewPassword123!",
+            ConfirmPassword = "NewPassword123!",
+        };
+
+        private void SetupRequiredChange(CompleteRequiredPasswordChange request, PasswordChangeTicket ticket, AppUser user,
+            bool boundToStamp = true, bool eligible = true)
+        {
+            _validationServiceMock.Setup(v => v.ValidateAsync(request, _requiredPasswordChangeValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
+            _passwordChangeTicketsMock.Setup(t => t.Read(request.Ticket)).Returns(ticket);
+            _passwordChangeTicketsMock.Setup(t => t.IsBoundTo(ticket, user)).Returns(boundToStamp);
+            _userManagerMock.Setup(u => u.GetUserByIdAsync(ticket.UserId)).ReturnsAsync(user);
+            _userManagerMock.Setup(u => u.CanRefreshSignInAsync(user)).ReturnsAsync(eligible);
+            // Mirrors the real contract: the callback runs under the account lock; a rejected
+            // change commits nothing, and a completed one revokes every refresh token.
+            _tokenManagerMock
+                .Setup(manager => manager.ChangePasswordAndRotateSessionAsync(ticket.UserId, null,
+                    It.IsAny<Func<Task<bool>>>(), It.IsAny<string?>(), null, It.IsAny<CancellationToken>()))
+                .Returns(async (string _, string? _, Func<Task<bool>> changePassword, string? _, string? _, CancellationToken _) =>
+                    await changePassword() ? PasswordChangeSessionResult.Revoked(false) : PasswordChangeSessionResult.PasswordRejected);
         }
 
         [Fact]

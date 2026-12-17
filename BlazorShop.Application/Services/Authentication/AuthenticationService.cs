@@ -31,6 +31,8 @@
         private readonly IRegistrationConfirmationStore _confirmationStore;
         private readonly IdentityConfirmationOptions _identityConfirmationOptions;
         private readonly IAccessTokenValidationCache _accessTokenValidationCache;
+        private readonly IValidator<CompleteRequiredPasswordChange> _requiredPasswordChangeValidator;
+        private readonly IPasswordChangeTicketService _passwordChangeTickets;
 
         public AuthenticationService(
             IAppTokenManager tokenManager,
@@ -45,7 +47,9 @@
             IEmailService emailService,
             IRegistrationConfirmationStore confirmationStore,
             IOptions<IdentityConfirmationOptions> identityConfirmationOptions,
-            IAccessTokenValidationCache accessTokenValidationCache)
+            IAccessTokenValidationCache accessTokenValidationCache,
+            IValidator<CompleteRequiredPasswordChange> requiredPasswordChangeValidator,
+            IPasswordChangeTicketService passwordChangeTickets)
         {
             _tokenManager = tokenManager;
             _userManager = userManager;
@@ -60,6 +64,8 @@
             _confirmationStore = confirmationStore;
             _identityConfirmationOptions = identityConfirmationOptions.Value;
             _accessTokenValidationCache = accessTokenValidationCache;
+            _requiredPasswordChangeValidator = requiredPasswordChangeValidator;
+            _passwordChangeTickets = passwordChangeTickets;
         }
 
         public async Task<ServiceResponse> CreateUser(CreateUser user)
@@ -160,6 +166,19 @@
                 return await CreateConfirmationRequiredResponseAsync(currentUser, user.Password);
             }
 
+            if (currentUser.RequirePasswordChange)
+            {
+                // Reached only after the password was verified for a sign-in-eligible account, so
+                // the flag is never disclosed to someone who does not know the password. No access
+                // token or refresh credential is issued until the password has been changed.
+                return new LoginResponse
+                {
+                    Message = "You must change your password before signing in.",
+                    RequiresPasswordChange = true,
+                    PasswordChangeTicket = _passwordChangeTickets.Issue(currentUser),
+                };
+            }
+
 
             var confirmedEmail = currentUser.Email;
             if (string.IsNullOrWhiteSpace(confirmedEmail))
@@ -257,6 +276,70 @@
                         "The password change could not be confirmed. Sign in again to continue.",
                         ClearRefreshCookie: true);
             }
+        }
+
+        public async Task<ServiceResponse> CompleteRequiredPasswordChange(CompleteRequiredPasswordChange request, string? ipAddress = null,
+            CancellationToken cancellationToken = default)
+        {
+            // One response for every ticket, account or password failure: nothing reveals which check failed.
+            const string failureMessage = "The password could not be changed. Sign in again to restart the password change.";
+            var validationResult = await _validationService.ValidateAsync(request, _requiredPasswordChangeValidator);
+            if (!validationResult.Success)
+            {
+                return validationResult;
+            }
+
+            var ticket = _passwordChangeTickets.Read(request.Ticket);
+            if (ticket is null)
+            {
+                return new ServiceResponse(false, failureMessage);
+            }
+
+            // Runs under the account lock in one transaction: the password, the rotated stamp
+            // (which makes the ticket single-use), the cleared flag and the revocation of every
+            // refresh token commit together. Nothing is issued; the user signs in normally after.
+            var session = await _tokenManager.ChangePasswordAndRotateSessionAsync(
+                ticket.UserId,
+                presentedRefreshToken: null,
+                async () =>
+                {
+                    var user = await _userManager.GetUserByIdAsync(ticket.UserId);
+                    if (user is null
+                        || !user.RequirePasswordChange
+                        || !_passwordChangeTickets.IsBoundTo(ticket, user)
+                        || !await _userManager.CanRefreshSignInAsync(user))
+                    {
+                        return false;
+                    }
+
+                    // Persisted by the password update below, in the same transaction.
+                    user.RequirePasswordChange = false;
+                    var changed = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+                    if (!changed)
+                    {
+                        user.RequirePasswordChange = true;
+                    }
+
+                    return changed;
+                },
+                ipAddress,
+                userAgent: null,
+                cancellationToken);
+
+            if (session.Outcome == PasswordChangeSessionOutcome.PasswordRejected)
+            {
+                return new ServiceResponse(false, failureMessage);
+            }
+
+            // The stamp is (or may be) rotated: reject older access JWTs on this instance at once.
+            _accessTokenValidationCache.Evict(ticket.UserId);
+            if (session.Outcome != PasswordChangeSessionOutcome.SessionsRevoked)
+            {
+                return new ServiceResponse(false, failureMessage);
+            }
+
+            _logger.LogInformation($"Required password change completed for user with ID: {ticket.UserId}; all sessions were revoked.");
+            return new ServiceResponse(true, "Password changed successfully. Please sign in with your new password.");
         }
 
         public async Task<bool> CheckPasswordAsync(AppUser user, string password)
