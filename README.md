@@ -112,6 +112,7 @@ These are known areas being actively hardened; see the linked issues for the sou
 ## Requirements
 - .NET 10 SDK compatible with the repository `global.json`
   - The repository currently pins SDK `10.0.107` with `rollForward: latestPatch`.
+  - Container builds use `mcr.microsoft.com/dotnet/sdk:10.0.405-noble` and run on `mcr.microsoft.com/dotnet/aspnet:10.0.16-noble`; MCR publishes no `10.0.1xx` SDK image with the 10.0.16 runtime, and the Dockerfiles do not consume `global.json`.
 - Docker Desktop or another compatible container runtime (recommended for `BlazorShop.AppHost` and `compose.production.yml`)
 - PostgreSQL if you run the API outside the AppHost-provisioned or Docker Compose database
 - Modern WebAssembly-capable browser for the Web workspace

@@ -24,8 +24,8 @@ readonly UPGRADE_MIGRATIONS=(
     20261101131138_AddRegistrationConfirmationOutbox
 )
 readonly POSTGRES_IMAGE="postgres:16.13-alpine3.23"
-readonly DOTNET_SDK_IMAGE="mcr.microsoft.com/dotnet/sdk:10.0.202-noble"
-readonly DOTNET_ASPNET_IMAGE="mcr.microsoft.com/dotnet/aspnet:10.0.6-noble"
+readonly DOTNET_SDK_IMAGE="mcr.microsoft.com/dotnet/sdk:10.0.405-noble"
+readonly DOTNET_ASPNET_IMAGE="mcr.microsoft.com/dotnet/aspnet:10.0.16-noble"
 readonly NGINX_IMAGE="nginx:1.27.5-alpine3.21"
 readonly CATEGORY_ID="37000000-0000-0000-0000-000000000001"
 readonly SIMPLE_PRODUCT_ID="37000000-0000-0000-0000-000000000010"
