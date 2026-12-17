@@ -79,6 +79,10 @@
                     },
                     SuccessUrl = initialization.SuccessUrl,
                     CancelUrl = initialization.CancelUrl,
+                    // Sent verbatim from the persisted snapshot, so a retry with the same
+                    // idempotency key repeats the original request exactly. Version 2
+                    // snapshots carry none and keep Stripe's default expiry.
+                    ExpiresAt = initialization.ExpiresAtUtc,
                 };
 
                 var session = await _checkoutSessionService.CreateAsync(

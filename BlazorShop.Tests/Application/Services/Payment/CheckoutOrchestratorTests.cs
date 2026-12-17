@@ -134,7 +134,10 @@ namespace BlazorShop.Tests.Application.Services.Payment
             _orchestrator = CreateOrchestrator(_bankSettings);
         }
 
-        private CheckoutOrchestrator CreateOrchestrator(BankTransferSettings settings) => new(
+        private CheckoutOrchestrator CreateOrchestrator(
+            BankTransferSettings settings,
+            CommerceOptions? commerce = null,
+            StripeOptions? stripe = null) => new(
                 _products.Object,
                 _paymentMethods.Object,
                 _payment.Object,
@@ -148,8 +151,166 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 Options.Create(settings),
                 Options.Create(new ClientAppOptions { BaseUrl = "https://shop.test" }),
                 Options.Create(new CheckoutIdempotencyOptions()),
-                Options.Create(new CommerceOptions { Currency = "EUR" }),
+                Options.Create(commerce ?? new CommerceOptions { Currency = "EUR" }),
+                Options.Create(stripe ?? new StripeOptions()),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
+
+        public static TheoryData<Guid> AllPaymentMethods => new()
+        {
+            PaymentMethodIds.CashOnDelivery,
+            PaymentMethodIds.BankTransfer,
+            PaymentMethodIds.CreditCard,
+        };
+
+        [Theory]
+        [MemberData(nameof(AllPaymentMethods))]
+        public async Task CheckoutLimits_TooManyDistinctLines_AreRejectedBeforeAnyDurableWork(Guid paymentMethodId)
+        {
+            ConfigurePaymentMethod(paymentMethodId, "Available");
+            var orchestrator = CreateOrchestrator(
+                _bankSettings,
+                new CommerceOptions { Currency = "EUR", MaxLinesPerCheckout = 2 });
+            var lines = Enumerable.Range(0, 3).Select(_ => new CartLineRequest(Guid.NewGuid(), null, 1)).ToList();
+
+            var result = await orchestrator.CheckoutAsync(
+                new Checkout { PaymentMethodId = paymentMethodId, Carts = lines },
+                "customer-1",
+                Guid.NewGuid());
+
+            Assert.Equal(CheckoutExecutionStatus.BadRequest, result.Status);
+            Assert.Equal("A checkout can contain at most 2 different items.", result.Message);
+            VerifyNoClaim();
+            VerifyInventoryWasNotCreated();
+            VerifyStripeWasNotCalled();
+        }
+
+        [Theory]
+        [MemberData(nameof(AllPaymentMethods))]
+        public async Task CheckoutLimits_MergedDuplicateLinesAboveTheQuantityCap_AreRejectedBeforeAnyDurableWork(Guid paymentMethodId)
+        {
+            ConfigurePaymentMethod(paymentMethodId, "Available");
+            var productId = Guid.NewGuid();
+
+            // 11 + 10 units of one product: each line is under the cap, the merged line is not.
+            var result = await CheckoutAsync(
+                paymentMethodId,
+                new CartLineRequest(productId, null, 11),
+                new CartLineRequest(productId, null, 10));
+
+            Assert.Equal(CheckoutExecutionStatus.BadRequest, result.Status);
+            Assert.Equal("Each item is limited to 20 units per checkout.", result.Message);
+            VerifyNoClaim();
+            VerifyInventoryWasNotCreated();
+            VerifyStripeWasNotCalled();
+        }
+
+        [Fact]
+        public async Task CheckoutLimits_ExactlyAtTheCaps_AreAccepted()
+        {
+            var product = ConfigureProduct(price: 1m, quantity: 20);
+            ConfigurePaymentMethod(PaymentMethodIds.CashOnDelivery, "Cash on Delivery");
+            var orchestrator = CreateOrchestrator(
+                _bankSettings,
+                new CommerceOptions { Currency = "EUR", MaxLinesPerCheckout = 1, MaxQuantityPerLine = 20 });
+
+            var result = await orchestrator.CheckoutAsync(
+                new Checkout
+                {
+                    PaymentMethodId = PaymentMethodIds.CashOnDelivery,
+                    Carts = [new CartLineRequest(product.Id, null, 12), new CartLineRequest(product.Id, null, 8)],
+                },
+                "customer-1",
+                Guid.NewGuid());
+
+            Assert.True(result.Success, result.Message);
+        }
+
+        [Fact]
+        public async Task OpenStripeCheckoutCap_RejectionFailsTheClaimWithoutCallingStripe()
+        {
+            var product = ConfigureProduct(price: 10m, quantity: 5);
+            ConfigurePaymentMethod(PaymentMethodIds.CreditCard, "Credit Card");
+            const string capMessage = "You already have 3 card payments awaiting completion. Complete one of them, or try again after it expires.";
+            _inventory.Setup(service => service.CreateOrderWithInventoryAsync(
+                    It.IsAny<Order>(),
+                    InventoryReservationStatus.Reserved,
+                    It.IsAny<Guid>(),
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new InventoryReservationResult(false, capMessage));
+
+            var result = await CheckoutAsync(PaymentMethodIds.CreditCard, new CartLineRequest(product.Id, null, 1));
+
+            Assert.Equal(CheckoutExecutionStatus.BadRequest, result.Status);
+            Assert.Equal(capMessage, result.Message);
+            // The claim is finalized as failed, never left as an open lease.
+            _idempotency.Verify(store => store.CompleteAsync(
+                It.IsAny<Guid>(),
+                It.IsAny<Guid>(),
+                It.Is<PersistedCheckoutOutcome>(outcome => outcome.Response.Message == capMessage),
+                CheckoutIdempotencyState.Failed,
+                It.IsAny<CancellationToken>()), Times.Once);
+            VerifyStripeWasNotCalled();
+            _paymentTransactions.Verify(store => store.GetOrCreateStripeAsync(
+                It.IsAny<Guid>(), It.IsAny<long>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData(35)]
+        [InlineData(90)]
+        public async Task Stripe_SnapshotV3_FixesTheConfiguredSessionExpiryInWholeUtcSeconds(int lifetimeMinutes)
+        {
+            var product = ConfigureProduct(price: 10m, quantity: 1);
+            ConfigurePaymentMethod(PaymentMethodIds.CreditCard, "Credit Card");
+            StripeCheckoutInitialization? sent = null;
+            _payment.Setup(service => service.Pay(
+                    It.IsAny<StripeCheckoutInitialization>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<StripeCheckoutInitialization, string, CancellationToken>((initialization, _, _) => sent = initialization)
+                .ReturnsAsync(new PaymentInitializationResult(
+                    true, "https://checkout.stripe.test/session", ProviderSessionId: "cs_test"));
+            var orchestrator = CreateOrchestrator(
+                _bankSettings,
+                stripe: new StripeOptions { CheckoutSessionLifetimeMinutes = lifetimeMinutes });
+            var before = DateTime.UtcNow;
+
+            var result = await orchestrator.CheckoutAsync(
+                new Checkout { PaymentMethodId = PaymentMethodIds.CreditCard, Carts = [new CartLineRequest(product.Id, null, 1)] },
+                "customer-1",
+                Guid.NewGuid());
+
+            Assert.True(result.Success, result.Message);
+            Assert.NotNull(sent);
+            Assert.Equal(3, sent!.Version);
+            var expiresAt = Assert.IsType<DateTime>(sent.ExpiresAtUtc);
+            Assert.Equal(DateTimeKind.Utc, expiresAt.Kind);
+            Assert.Equal(0, expiresAt.Ticks % TimeSpan.TicksPerSecond);
+            Assert.InRange(
+                expiresAt,
+                before.AddMinutes(lifetimeMinutes).AddSeconds(-1),
+                DateTime.UtcNow.AddMinutes(lifetimeMinutes));
+        }
+
+        [Fact]
+        public async Task Stripe_RetryUsesThePersistedSnapshotExpiry_NotANewlyComputedOne()
+        {
+            var product = ConfigureProduct(price: 10m, quantity: 1);
+            ConfigurePaymentMethod(PaymentMethodIds.CreditCard, "Credit Card");
+            var persistedExpiry = new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            _idempotency.Setup(store => store.PrepareProviderInitializationAsync(
+                    It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<StripeCheckoutInitialization>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((Guid _, Guid _, StripeCheckoutInitialization proposed, CancellationToken _) =>
+                    new CheckoutProviderInitialization(DateTime.UtcNow, proposed with { ExpiresAtUtc = persistedExpiry }));
+            StripeCheckoutInitialization? sent = null;
+            _payment.Setup(service => service.Pay(
+                    It.IsAny<StripeCheckoutInitialization>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<StripeCheckoutInitialization, string, CancellationToken>((initialization, _, _) => sent = initialization)
+                .ReturnsAsync(new PaymentInitializationResult(
+                    true, "https://checkout.stripe.test/session", ProviderSessionId: "cs_test"));
+
+            var result = await CheckoutAsync(PaymentMethodIds.CreditCard, new CartLineRequest(product.Id, null, 1));
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(persistedExpiry, sent!.ExpiresAtUtc);
+        }
 
         [Fact]
         public async Task InvalidBankSettings_RejectAdvertisedMethodBeforePendingOutcomeOrCommerceCalls()
@@ -805,6 +966,16 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 new Checkout { PaymentMethodId = paymentMethodId, Carts = lines },
                 "customer-1",
                 Guid.NewGuid());
+        }
+
+        private void VerifyNoClaim()
+        {
+            _idempotency.Verify(store => store.ClaimAsync(
+                It.IsAny<string>(),
+                It.IsAny<Guid>(),
+                It.IsAny<string>(),
+                It.IsAny<Guid>(),
+                It.IsAny<CancellationToken>()), Times.Never);
         }
 
         private void VerifyInventoryWasNotCreated()

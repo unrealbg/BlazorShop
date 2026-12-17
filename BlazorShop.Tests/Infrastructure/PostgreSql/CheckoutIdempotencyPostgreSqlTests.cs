@@ -39,6 +39,158 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             _database = database;
         }
 
+        private const string OpenStripeCapMessage =
+            "You already have 3 card payments awaiting completion. Complete one of them, or try again after it expires.";
+
+        [Fact]
+        public async Task OpenStripeCap_RejectsANewKeyCleanly_ButNeverAReplayOrANonCardCheckout()
+        {
+            await _database.ResetDatabaseAsync();
+            var productId = await SeedProductAsync(quantity: 10);
+            var provider = SucceedingProvider();
+            var keys = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+            var card = CreateCheckout(PaymentMethodIds.CreditCard, productId, quantity: 1);
+            var open = new List<CheckoutExecutionResult>();
+            foreach (var key in keys[..3])
+            {
+                open.Add(await ExecuteAsync(card, "customer-1", key, provider));
+            }
+
+            var rejected = await ExecuteAsync(card, "customer-1", keys[3], provider);
+            var replay = await ExecuteAsync(card, "customer-1", keys[0], provider);
+            var cashOnDelivery = await ExecuteAsync(
+                CreateCheckout(PaymentMethodIds.CashOnDelivery, productId, quantity: 1), "customer-1", Guid.NewGuid());
+
+            Assert.All(open, result => Assert.True(result.Success, result.Message));
+            Assert.Equal(CheckoutExecutionStatus.BadRequest, rejected.Status);
+            Assert.Equal(OpenStripeCapMessage, rejected.Message);
+            Assert.True(replay.Success, replay.Message);
+            Assert.True(replay.IsReplay);
+            Assert.Equal(open[0].Payload!.OrderId, replay.Payload!.OrderId);
+            Assert.True(cashOnDelivery.Success, cashOnDelivery.Message);
+            Assert.Equal(3, provider.Calls.Count);
+            await using var assertionContext = _database.CreateContext();
+            Assert.Equal(3, await assertionContext.Orders.CountAsync(order => order.PaymentMethod == OrderPaymentMethod.Stripe));
+            Assert.Equal(4, await assertionContext.InventoryReservations.CountAsync());
+            Assert.Equal(6, (await assertionContext.Products.FindAsync(productId))!.Quantity);
+            Assert.Equal(3, await assertionContext.PaymentTransactions.CountAsync());
+            // The rejected key is finalized as failed: no open lease and no order identity in use.
+            var record = await assertionContext.CheckoutIdempotencyRecords.SingleAsync(item => item.IdempotencyKey == keys[3]);
+            Assert.Equal(CheckoutIdempotencyState.Failed, record.State);
+            Assert.NotNull(record.CompletedOn);
+            Assert.False(await assertionContext.Orders.AnyAsync(order => order.Id == record.OrderId));
+            var rejectedReplay = await ExecuteAsync(card, "customer-1", keys[3], provider);
+            Assert.Equal(CheckoutExecutionStatus.BadRequest, rejectedReplay.Status);
+            Assert.True(rejectedReplay.IsReplay);
+            Assert.Equal(3, provider.Calls.Count);
+        }
+
+        [Fact]
+        public async Task OpenStripeCap_ConcurrentDistinctKeys_AreSerializedByTheAdvisoryLock()
+        {
+            await _database.ResetDatabaseAsync();
+            var productId = await SeedProductAsync(quantity: 10);
+            var provider = SucceedingProvider(delayMilliseconds: 50);
+            var card = CreateCheckout(PaymentMethodIds.CreditCard, productId, quantity: 1);
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempts = Enumerable.Range(0, 5).Select(async _ =>
+            {
+                await start.Task;
+                return await ExecuteAsync(card, "customer-1", Guid.NewGuid(), provider);
+            }).ToArray();
+
+            start.SetResult();
+            var results = await Task.WhenAll(attempts);
+
+            Assert.Equal(3, results.Count(result => result.Success));
+            Assert.All(
+                results.Where(result => !result.Success),
+                result =>
+                {
+                    Assert.Equal(CheckoutExecutionStatus.BadRequest, result.Status);
+                    Assert.Equal(OpenStripeCapMessage, result.Message);
+                });
+            await using var assertionContext = _database.CreateContext();
+            Assert.Equal(3, await assertionContext.Orders.CountAsync());
+            Assert.Equal(3, await assertionContext.InventoryReservations.CountAsync());
+            Assert.Equal(7, (await assertionContext.Products.FindAsync(productId))!.Quantity);
+            Assert.Equal(2, await assertionContext.CheckoutIdempotencyRecords.CountAsync(
+                record => record.State == CheckoutIdempotencyState.Failed));
+        }
+
+        [Fact]
+        public async Task OpenStripeCap_CountsOnlyRecentPendingCardOrders()
+        {
+            await _database.ResetDatabaseAsync();
+            var productId = await SeedProductAsync(quantity: 20);
+            var provider = SucceedingProvider();
+            var card = CreateCheckout(PaymentMethodIds.CreditCard, productId, quantity: 1);
+            async Task<Guid> PlaceCardOrderAsync()
+            {
+                var result = await ExecuteAsync(card, "customer-1", Guid.NewGuid(), provider);
+                Assert.True(result.Success, result.Message);
+                return result.Payload!.OrderId;
+            }
+
+            var paid = await PlaceCardOrderAsync();
+            var failed = await PlaceCardOrderAsync();
+            var cancelled = await PlaceCardOrderAsync();
+            await SetOrderAsync(paid, order => order.PaymentStatus = OrderPaymentStatus.Paid);
+            await SetOrderAsync(failed, order => order.PaymentStatus = OrderPaymentStatus.Failed);
+            await SetOrderAsync(cancelled, order => order.PaymentStatus = OrderPaymentStatus.Cancelled);
+            // Pending, but older than the 35-minute Session lifetime plus the 15-minute margin.
+            var stale = await PlaceCardOrderAsync();
+            await SetOrderAsync(stale, order => order.CreatedOn = DateTime.UtcNow.AddMinutes(-51));
+            Assert.True((await ExecuteAsync(
+                CreateCheckout(PaymentMethodIds.CashOnDelivery, productId, quantity: 1), "customer-1", Guid.NewGuid())).Success);
+            Assert.True((await ExecuteAsync(
+                CreateCheckout(PaymentMethodIds.BankTransfer, productId, quantity: 1), "customer-1", Guid.NewGuid())).Success);
+            // Another customer's open card orders never count against this one.
+            for (var index = 0; index < 3; index++)
+            {
+                Assert.True((await ExecuteAsync(card, "customer-2", Guid.NewGuid(), provider)).Success);
+            }
+
+            await PlaceCardOrderAsync();
+            await PlaceCardOrderAsync();
+            await PlaceCardOrderAsync();
+            var rejected = await ExecuteAsync(card, "customer-1", Guid.NewGuid(), provider);
+
+            Assert.Equal(CheckoutExecutionStatus.BadRequest, rejected.Status);
+            Assert.Equal(OpenStripeCapMessage, rejected.Message);
+        }
+
+        [Fact]
+        public async Task StripeRetry_ReusesThePersistedSessionExpiry_EvenAfterTheLifetimeSettingChanges()
+        {
+            await _database.ResetDatabaseAsync();
+            var productId = await SeedProductAsync(quantity: 2);
+            var key = Guid.NewGuid();
+            var checkout = CreateCheckout(PaymentMethodIds.CreditCard, productId, quantity: 1);
+            var attempts = 0;
+            var provider = new RecordingPaymentService(call => Task.FromResult(Interlocked.Increment(ref attempts) == 1
+                ? new PaymentInitializationResult(
+                    false,
+                    ErrorMessage: "Response lost",
+                    FailureKind: PaymentInitializationFailureKind.Ambiguous)
+                : new PaymentInitializationResult(true, $"https://checkout.stripe.test/{call.ProviderIdempotencyKey}")));
+            var before = DateTime.UtcNow;
+
+            var ambiguous = await ExecuteAsync(checkout, "customer-1", key, provider);
+            var recovered = await ExecuteAsync(
+                checkout, "customer-1", key, provider, stripe: new StripeOptions { CheckoutSessionLifetimeMinutes = 90 });
+
+            Assert.Equal(CheckoutExecutionStatus.InProgress, ambiguous.Status);
+            Assert.True(recovered.Success, recovered.Message);
+            var calls = provider.Calls.ToArray();
+            Assert.Equal(2, calls.Length);
+            Assert.All(calls, call => Assert.Equal(3, call.Initialization.Version));
+            var expiresAt = Assert.IsType<DateTime>(calls[0].Initialization.ExpiresAtUtc);
+            Assert.Equal(expiresAt, calls[1].Initialization.ExpiresAtUtc);
+            Assert.Equal(DateTimeKind.Utc, calls[1].Initialization.ExpiresAtUtc!.Value.Kind);
+            Assert.InRange(expiresAt, before.AddMinutes(35).AddSeconds(-1), DateTime.UtcNow.AddMinutes(35));
+        }
+
         [Fact]
         public async Task SequentialCodReplay_ReturnsOriginalOrderAndConsumesStockOnce()
         {
@@ -1574,9 +1726,12 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             IEmailService? email = null,
             IPaymentTransactionStore? paymentTransactionStore = null,
             ICheckoutIdempotencyStore? idempotencyStore = null,
-            IStripePaymentStateTransitionService? stripeTransitionService = null)
+            IStripePaymentStateTransitionService? stripeTransitionService = null,
+            StripeOptions? stripe = null)
         {
             await using var context = _database.CreateContext();
+            var commerce = new CommerceOptions { Currency = "EUR" };
+            stripe ??= new StripeOptions();
             var paymentMethods = new Mock<IPaymentMethodService>();
             paymentMethods.Setup(service => service.GetPaymentMethodsAsync())
                 .ReturnsAsync([new GetPaymentMethod { Id = checkout.PaymentMethodId, Name = "Available" }]);
@@ -1588,7 +1743,11 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 paymentMethods.Object,
                 payment ?? Mock.Of<IPaymentService>(),
                 users.Object,
-                new InventoryReservationService(_database.CreateContextFactory()),
+                new InventoryReservationService(
+                    _database.CreateContextFactory(),
+                    Options.Create(commerce),
+                    Options.Create(stripe),
+                    demoRequestContext: null),
                 idempotencyStore ?? CreateStore(),
                 paymentTransactionStore ?? new PaymentTransactionStore(_database.CreateContextFactory()),
                 stripeTransitionService ?? CreateStripeTransitionService(),
@@ -1605,9 +1764,28 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 {
                     ProviderRecoveryWindowHours = 23,
                 }),
-                Options.Create(new CommerceOptions { Currency = "EUR" }),
+                Options.Create(commerce),
+                Options.Create(stripe),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
             return await orchestrator.CheckoutAsync(checkout, userId, key);
+        }
+
+        private static RecordingPaymentService SucceedingProvider(int delayMilliseconds = 0) => new(async call =>
+        {
+            if (delayMilliseconds > 0)
+            {
+                await Task.Delay(delayMilliseconds);
+            }
+
+            return new PaymentInitializationResult(true, $"https://checkout.stripe.test/{call.ProviderIdempotencyKey}");
+        });
+
+        private async Task SetOrderAsync(Guid orderId, Action<Order> change)
+        {
+            await using var context = _database.CreateContext();
+            var order = await context.Orders.SingleAsync(item => item.Id == orderId);
+            change(order);
+            await context.SaveChangesAsync();
         }
 
         private CheckoutIdempotencyStore CreateStore(params IInterceptor[] interceptors) => new(

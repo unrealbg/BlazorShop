@@ -160,7 +160,10 @@
             services.AddScoped<IStripePaymentStateTransitionService, StripePaymentStateTransitionService>();
             services.AddScoped<IInventoryReservationService>(serviceProvider =>
                 new InventoryReservationService(
-                    serviceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>()));
+                    serviceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>(),
+                    serviceProvider.GetRequiredService<IOptions<CommerceOptions>>(),
+                    serviceProvider.GetRequiredService<IOptions<StripeOptions>>(),
+                    serviceProvider.GetRequiredService<BlazorShop.Application.Services.Contracts.Demo.IDemoRequestContext>()));
             services.AddScoped<IOrderTrackingService, OrderTrackingService>();
             services.AddScoped<IOrderQueryService, OrderQueryService>();
             services.AddScoped<INewsletterSubscriberRepository, NewsletterSubscriberRepository>();
@@ -189,8 +192,14 @@
             services.AddDataProtection();
             services.AddSingleton<IPasswordChangeTicketService, PasswordChangeTicketService>();
 
+            // Validated whether or not card payments are enabled: the lifetime also bounds which
+            // pending card checkouts count against MaxOpenStripeCheckoutsPerUser.
             services.AddOptions<StripeOptions>()
-                .Bind(config.GetSection(StripeOptions.SectionName));
+                .Bind(config.GetSection(StripeOptions.SectionName))
+                .Validate(
+                    options => options.HasValidCheckoutSessionLifetime(),
+                    $"{StripeOptions.SectionName}:CheckoutSessionLifetimeMinutes must be between {StripeOptions.MinCheckoutSessionLifetimeMinutes} and {StripeOptions.MaxCheckoutSessionLifetimeMinutes}.")
+                .ValidateOnStart();
 
             services.AddOptions<CheckoutIdempotencyOptions>()
                 .Bind(config.GetSection(CheckoutIdempotencyOptions.SectionName))

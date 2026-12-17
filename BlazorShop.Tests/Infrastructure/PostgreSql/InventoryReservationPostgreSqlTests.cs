@@ -239,6 +239,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Options.Create(new ClientAppOptions { BaseUrl = "https://shop.test" }),
                 Options.Create(new CheckoutIdempotencyOptions()),
                 Options.Create(new CommerceOptions { Currency = "EUR" }),
+                Options.Create(new StripeOptions()),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
 
             var result = await orchestrator.CheckoutAsync(
@@ -814,6 +815,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Options.Create(new ClientAppOptions { BaseUrl = "https://shop.test" }),
                 Options.Create(new CheckoutIdempotencyOptions()),
                 Options.Create(new CommerceOptions { Currency = "EUR" }),
+                Options.Create(new StripeOptions()),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
         }
 

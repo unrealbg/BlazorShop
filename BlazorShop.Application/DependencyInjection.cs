@@ -56,6 +56,11 @@
                 .Validate(
                     options => CurrencyMoney.IsSupportedCurrency(options.Currency),
                     $"{CommerceOptions.SectionName}:Currency must be one of EUR, GBP, or USD.")
+                .Validate(
+                    options => options.MaxQuantityPerLine > 0
+                        && options.MaxLinesPerCheckout > 0
+                        && options.MaxOpenStripeCheckoutsPerUser > 0,
+                    $"{CommerceOptions.SectionName}:MaxQuantityPerLine, MaxLinesPerCheckout and MaxOpenStripeCheckoutsPerUser must be positive.")
                 .ValidateOnStart();
 
             services.AddValidatorsFromAssemblyContaining<CreateUserValidator>();
