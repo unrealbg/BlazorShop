@@ -26,6 +26,16 @@
         Task<bool> RevokeRefreshSessionAsync(string refreshToken, string? ipAddress = null,
             CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// Runs <paramref name="changePassword"/> and the resulting session revocation in one
+        /// transaction under the account lock. A valid refresh credential of the same account is
+        /// rotated (keeping its family start) while every other active token is revoked; without
+        /// one, every active token is revoked and nothing is issued.
+        /// </summary>
+        Task<PasswordChangeSessionResult> ChangePasswordAndRotateSessionAsync(string userId, string? presentedRefreshToken,
+            Func<Task<bool>> changePassword, string? ipAddress = null, string? userAgent = null,
+            CancellationToken cancellationToken = default);
+
         Task<int> RevokeRefreshTokenAsync(string refreshToken, string? revokedByIp = null, string? replacedByRefreshToken = null);
 
         Task<int> RevokeRefreshTokenFamilyAsync(string refreshToken, string? revokedByIp = null);

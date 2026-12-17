@@ -90,6 +90,10 @@
                 .HasMaxLength(64);
 
             builder.Entity<RefreshToken>()
+                .Property(token => token.SecurityStampHash)
+                .HasMaxLength(64);
+
+            builder.Entity<RefreshToken>()
                 .Property(token => token.CreatedByIp)
                 .HasMaxLength(64);
 

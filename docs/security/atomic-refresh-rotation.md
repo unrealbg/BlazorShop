@@ -28,14 +28,25 @@ The PostgreSQL operation is:
 2. Begin a READ COMMITTED transaction on the request's existing `AppDbContext` connection.
 3. Lock the account row (`FOR UPDATE`), then the presented token row (`FOR UPDATE`), and read fresh values.
 4. Check token activity and current Identity confirmation/lockout eligibility under the account lock.
-5. For an eligible active token, insert one cryptographically random, hashed replacement and revoke/link its predecessor within the same transaction.
-6. Commit, check request cancellation, then permit JWT generation and the HTTP response.
+5. Check the family's absolute lifetime and the token's security-stamp binding (see below). Either failure revokes only the presented active leaf.
+6. For an eligible active token, insert one cryptographically random, hashed replacement and revoke/link its predecessor within the same transaction. The replacement copies `FamilyCreatedAtUtc`, binds the current stamp hash and caps its expiry at the family bound.
+7. Commit, check request cancellation, then permit JWT generation and the HTTP response.
 
 Rotation and logout acquire the same account-first lock. Administrative session revocation also takes the account lock before updating tokens. Identity's account UPDATE serializes against this lock: refresh that wins the lock may finish before the administrator revokes its replacement; refresh after a committed lock/deactivation cannot issue a replacement. No token-first/account-second writer is introduced. Independent families are serialized briefly for the same account, but are not revoked together except by the existing administrative policy.
 
 The existing configured EF execution strategy hosts the explicit transaction. An invocation guard prevents its delegate from performing any second database attempt. Storage errors, cancellation and uncertain commit acknowledgements fail closed. A transaction is never blindly re-executed with an already-consumed credential. Administrative bulk revocation remains idempotent and can use its existing execution strategy safely.
 
-No schema, uniqueness constraint, token lifetime, JWT issuer/audience, authentication policy or global role/password revocation policy changes. The demo request continues to use its leased isolated PostgreSQL connection; rotation does not create another context or rebind to the normal store.
+The original rotation change introduced no schema change. `AddRefreshTokenFamilyBounds` later added `FamilyCreatedAtUtc` and `SecurityStampHash` to `RefreshTokens` (see below). JWT issuer/audience and the access-token lifetime are unchanged. The demo request continues to use its leased isolated PostgreSQL connection; rotation does not create another context or rebind to the normal store. Demo sessions clone `RefreshTokens` with `LIKE ... INCLUDING ALL`, so they receive the new columns automatically.
+
+## Family bounds, security-stamp binding and password change
+
+Owner decision (2026-12-17) replaced the earlier "password changes keep existing sessions" policy.
+
+- **Absolute family lifetime.** Login starts a family (`FamilyCreatedAtUtc = CreatedAtUtc`). Every rotation copies it, and each token expires at the earlier of the sliding lifetime (`Runtime:Security:RefreshTokenLifetimeDays`, default 14) and the family bound (`Runtime:Security:RefreshTokenFamilyLifetimeDays`, default 30, validated to be positive and not shorter than the sliding lifetime). Rotating a family past its bound returns the normal denial, revokes only that active leaf and is not treated as replay: other families and the lineage are untouched.
+- **Stamp binding.** Issuance stores the SHA-256 hex of the account `SecurityStamp`, read under the account lock. Rotation compares it with the current stamp; a mismatch revokes the presented leaf and denies renewal. Tokens migrated from before this change have `NULL` and are bound on their first eligible rotation.
+- **Migration backfill.** `FamilyCreatedAtUtc` is derived by walking each rotation chain forward from its root (`ReplacedByTokenHash`) with a path-array cycle guard and a depth cap of 10,000; a token reached from several roots keeps the earliest root time. Tokens no root reaches (a cycle without a root, or beyond the cap) keep their own `CreatedAtUtc`.
+- **Password change.** The Identity password update and the session revocation commit in one transaction under the account lock. Every other active refresh token of the account is revoked, including unbound legacy tokens. If the request carries a valid, active refresh cookie of the same account whose stamp binding matches the pre-change stamp, that family continues: it is rotated (family start preserved, new stamp bound) and the response sets the rotated cookie and returns the fresh access token in `payload.token`. Otherwise every active token is revoked, nothing is issued, and a presented cookie is cleared. An uncertain outcome returns no credential and clears the cookie.
+- **Browser.** The password-change POST runs outside the cross-tab Web Lock, because a 401 retry inside it would need the same lock. The tab then commits the issued token under the lock's refresh lane.
 
 ## Strict replay, logout and lost responses
 
@@ -91,6 +102,10 @@ The public WebAssembly HttpClient has only the existing credentials handler, wit
 | Cancellation after commit | No successful credential delivery; committed lineage remains intact | Explicit sign-in required |
 | Account lock/deactivate before refresh | Denial; presented family revoked; admin policy revokes all account sessions | Signed out |
 | Account lock after refresh linearizes | Committed replacement subsequently revoked | Existing access JWT lifetime remains unchanged |
+| Family past its absolute lifetime | Denial; only the presented leaf revoked; no replay handling | Signed out; other sessions unaffected |
+| Security stamp changed after issuance | Denial; presented leaf revoked; legacy unbound token bound on first rotation instead | Signed out |
+| Password change with the caller's valid cookie | Other families revoked; caller rotated in the same transaction; fresh JWT in `payload.token` | Tab adopts the token under the lock; other tabs follow the rotated cookie |
+| Password change without a valid cookie | All account families revoked; no credential issued; presented cookie cleared | Current JWT lasts until expiry, then sign-in is required |
 | Logout overlaps rotation | Account lock serializes revocation of current descendant | Late response cannot restore local authentication |
 | Lock acquisition unavailable / cancelled / timed out | No credential POST | No simulated cross-tab mutex; sign-in requires supported Web Locks |
 | Observation request | No rotation, issuance, family revocation or demo TTL extension | Existing SSR read-only behavior preserved |
@@ -108,7 +123,7 @@ CI publishes security TRX results for PostgreSQL 16 and 17, full/runtime npm and
 - This PR is not deployment approval. C03 proxy attribution and unified routing remain separate work.
 - Origin Web Locks coordinate tabs of this WebAssembly origin. They do not coordinate distinct public origins, browser profiles or non-cooperating HTTP clients; server atomicity/replay protection remains authoritative.
 - Production observation remains disabled until separately approved server-only credential provisioning and HTTPS transport.
-- Already issued access JWTs remain valid for up to two hours. Immediate revocation requires a separate owner decision.
+- Already issued access JWTs remain valid for up to two hours. Immediate revocation through security-stamp validation in bearer authentication was approved on 2026-12-17 and ships as a separate change; until then a password change ends other sessions' refresh, not their current access token.
 - Strict replay and uncertain delivery favor security over silent session recovery. Fresh sign-in can be necessary after interrupted requests.
 - Existing payment, inventory, checkout, order, SSR/SEO and public URL contracts remain outside this change.
 

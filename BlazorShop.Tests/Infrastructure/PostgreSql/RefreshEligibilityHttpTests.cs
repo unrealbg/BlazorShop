@@ -5,6 +5,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using System.Net.Http.Json;
     using System.Data.Common;
     using System.Security.Cryptography;
+    using System.Text.Json;
     using System.Threading.RateLimiting;
 
     using BlazorShop.API.Controllers;
@@ -196,19 +197,20 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Fact]
-        public async Task PasswordAndRoleChanges_PreserveExistingRefreshPolicyAndRefreshUsesCurrentRole()
+        public async Task PasswordChange_ContinuesCallerFamily_RevokesOtherFamilies_RefreshUsesCurrentRole()
         {
+            // Owner-approved policy (WP2a): a password change ends every other session; only the
+            // caller's presented family continues, rotated and bound to the new account stamp.
             await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
             var user = await host.CreateUserAsync("User");
             var session = await host.LoginAsync(user);
+            var otherFamily = await host.LoginAsync(user);
             var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
-            using var password = await host.SendAsync(HttpMethod.Post, "/api/authentication/change-password", session, new ChangePassword
-            {
-                CurrentPassword = IdentityHttpHost.Password,
-                NewPassword = "Changed-isolated-password-456!",
-                ConfirmPassword = "Changed-isolated-password-456!",
-            });
+            using var password = await host.ChangePasswordAsync(session, presentCookie: true);
             Assert.Equal(HttpStatusCode.OK, password.StatusCode);
+            session = await IdentityHttpHost.ReadPasswordChangeSessionAsync(password);
+            using var otherRefresh = await host.RefreshAsync(otherFamily);
+            Assert.Equal(HttpStatusCode.BadRequest, otherRefresh.StatusCode);
             session = await host.RotateAsync(session);
             using var roles = await host.SendAsync(HttpMethod.Put, $"/api/admin/users/{user.Id}/roles", admin,
                 new UpdateUserRolesDto { Roles = ["Admin"] });
@@ -218,6 +220,163 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             var current = await host.RotateAsync(session);
             using var newRole = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", current);
             Assert.Equal(HttpStatusCode.OK, newRole.StatusCode);
+        }
+
+        [Fact]
+        public async Task PasswordChange_WithCookie_RevokesStampedAndLegacyFamilies_RotatesCallerPreservingFamilyStart()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var caller = await host.LoginAsync(user);
+            var stamped = await host.LoginAsync(user);
+            var legacy = await host.LoginAsync(user);
+            await host.ClearStampHashAsync(legacy);
+            var familyStart = DateTime.UtcNow.AddDays(-3);
+            await host.SetFamilyCreatedAtAsync(caller, familyStart);
+            var previousCaller = await host.TokenAsync(caller);
+
+            using var response = await host.ChangePasswordAsync(caller, presentCookie: true);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var continued = await IdentityHttpHost.ReadPasswordChangeSessionAsync(response);
+
+            var successor = await host.TokenAsync(continued);
+            Assert.Null(successor.RevokedAtUtc);
+            Assert.Equal((await host.TokenAsync(caller)).FamilyCreatedAtUtc, successor.FamilyCreatedAtUtc);
+            Assert.Equal(previousCaller.FamilyCreatedAtUtc, successor.FamilyCreatedAtUtc);
+            Assert.Equal(await host.CurrentStampHashAsync(user), successor.SecurityStampHash);
+            Assert.NotEqual(previousCaller.SecurityStampHash, successor.SecurityStampHash);
+            var rotatedCaller = await host.TokenAsync(caller);
+            Assert.NotNull(rotatedCaller.RevokedAtUtc);
+            Assert.Equal(successor.TokenHash, rotatedCaller.ReplacedByTokenHash);
+            Assert.NotNull((await host.TokenAsync(stamped)).RevokedAtUtc);
+            Assert.NotNull((await host.TokenAsync(legacy)).RevokedAtUtc);
+            Assert.Equal(1, await host.ActiveTokenCountAsync(user));
+
+            using var access = await host.SendAsync(HttpMethod.Get, "/test/customer", continued);
+            Assert.Equal(HttpStatusCode.NoContent, access.StatusCode);
+            using var stampedRefresh = await host.RefreshAsync(stamped);
+            Assert.Equal(HttpStatusCode.BadRequest, stampedRefresh.StatusCode);
+            using var legacyRefresh = await host.RefreshAsync(legacy);
+            Assert.Equal(HttpStatusCode.BadRequest, legacyRefresh.StatusCode);
+            continued = await host.RotateAsync(continued);
+            // Replaying the pre-change cookie is reuse of a rotated credential and stays rejected.
+            using var replay = await host.RefreshAsync(caller);
+            Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+            await AssertRejectedAsync(replay);
+        }
+
+        [Fact]
+        public async Task PasswordChange_WithoutCookie_RevokesEveryFamily_AndIssuesNoCookie()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var first = await host.LoginAsync(user);
+            var second = await host.LoginAsync(user);
+            await host.ClearStampHashAsync(second);
+
+            using var response = await host.ChangePasswordAsync(first, presentCookie: false);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using (var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
+            {
+                Assert.True(body.RootElement.GetProperty("success").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("payload").ValueKind);
+            }
+
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+            await host.AssertAllRevokedAsync(user);
+            Assert.Equal(2, await host.TokenCountAsync(user));
+            using var firstRefresh = await host.RefreshAsync(first);
+            Assert.Equal(HttpStatusCode.BadRequest, firstRefresh.StatusCode);
+            using var secondRefresh = await host.RefreshAsync(second);
+            Assert.Equal(HttpStatusCode.BadRequest, secondRefresh.StatusCode);
+            await host.AssertLoginDeniedAsync(user);
+            Assert.NotNull(await host.LoginAsync(user, password: IdentityHttpHost.ChangedPassword));
+        }
+
+        [Fact]
+        public async Task PasswordChange_WithAnotherAccountsCookie_RevokesCallerFamilies_ClearsCookie_LeavesOtherAccount()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var other = await host.CreateUserAsync("User");
+            var session = await host.LoginAsync(user);
+            var otherSession = await host.LoginAsync(other);
+
+            using var response = await host.ChangePasswordAsync(session, presentCookie: false, cookieOverride: otherSession.Cookie);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.TryGetValues("Set-Cookie", out var cookies));
+            Assert.Contains(cookies, cookie => cookie.StartsWith("__Host-blazorshop-refresh=;", StringComparison.Ordinal));
+            Assert.DoesNotContain(cookies, cookie => cookie.StartsWith("__Host-blazorshop-refresh=", StringComparison.Ordinal)
+                && !cookie.StartsWith("__Host-blazorshop-refresh=;", StringComparison.Ordinal));
+
+            await host.AssertAllRevokedAsync(user);
+            Assert.Null((await host.TokenAsync(otherSession)).RevokedAtUtc);
+            Assert.NotNull(await host.RotateAsync(otherSession));
+        }
+
+        [Fact]
+        public async Task LegacyUnboundToken_IsBoundOnFirstRotation_ThenRejectedAfterStampChange()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var legacy = await host.LoginAsync(user);
+            await host.ClearStampHashAsync(legacy);
+            var independent = await host.LoginAsync(user);
+
+            var bound = await host.RotateAsync(legacy);
+            var boundToken = await host.TokenAsync(bound);
+            Assert.Equal(await host.CurrentStampHashAsync(user), boundToken.SecurityStampHash);
+            Assert.Equal((await host.TokenAsync(legacy)).FamilyCreatedAtUtc, boundToken.FamilyCreatedAtUtc);
+
+            await host.RotateSecurityStampAsync(user);
+            using var rejected = await host.RefreshAsync(bound);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            await AssertRejectedAsync(rejected);
+            var rejectedToken = await host.TokenAsync(bound);
+            Assert.NotNull(rejectedToken.RevokedAtUtc);
+            Assert.Null(rejectedToken.ReplacedByTokenHash);
+            using var independentRefresh = await host.RefreshAsync(independent);
+            Assert.Equal(HttpStatusCode.BadRequest, independentRefresh.StatusCode);
+        }
+
+        [Fact]
+        public async Task FamilyAbsoluteLifetime_ClampsSlidingExpiryOnLoginAndRotation()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var session = await host.LoginAsync(user);
+            var issued = await host.TokenAsync(session);
+            Assert.Equal(issued.CreatedAtUtc, issued.FamilyCreatedAtUtc);
+            Assert.Equal(issued.CreatedAtUtc.AddDays(14), issued.ExpiresAtUtc);
+            Assert.Equal(await host.CurrentStampHashAsync(user), issued.SecurityStampHash);
+
+            var familyStart = DateTime.UtcNow.AddDays(-20);
+            await host.SetFamilyCreatedAtAsync(session, familyStart);
+            var familyStartStored = (await host.TokenAsync(session)).FamilyCreatedAtUtc;
+            var rotated = await host.TokenAsync(await host.RotateAsync(session));
+
+            Assert.Equal(familyStartStored, rotated.FamilyCreatedAtUtc);
+            Assert.Equal(familyStartStored.AddDays(30), rotated.ExpiresAtUtc);
+            Assert.True(rotated.ExpiresAtUtc < rotated.CreatedAtUtc.AddDays(14));
+        }
+
+        [Fact]
+        public async Task ExpiredFamily_RotationFailsCleanly_WithoutReuseRevocationOfOtherFamilies()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var exhausted = await host.LoginAsync(user);
+            var other = await host.LoginAsync(user);
+            await host.SetFamilyCreatedAtAsync(exhausted, DateTime.UtcNow.AddDays(-31));
+
+            using var rejected = await host.RefreshAsync(exhausted);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            await AssertRejectedAsync(rejected);
+            var exhaustedToken = await host.TokenAsync(exhausted);
+            Assert.NotNull(exhaustedToken.RevokedAtUtc);
+            Assert.Null(exhaustedToken.ReplacedByTokenHash);
+            Assert.Null((await host.TokenAsync(other)).RevokedAtUtc);
+            Assert.NotNull(await host.RotateAsync(other));
         }
 
         [Fact]
@@ -334,6 +493,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         internal sealed class IdentityHttpHost(WebApplication app, HttpClient client) : IAsyncDisposable
         {
             public const string Password = "Isolated-test-password-123!";
+            public const string ChangedPassword = "Changed-isolated-password-456!";
             public IServiceProvider Services => app.Services;
 
             public static async Task<IdentityHttpHost> CreateAsync(string connectionString, IInterceptor? interceptor = null,
@@ -414,11 +574,11 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 return new TestUser(user.Id, email);
             }
 
-            public async Task<Session> LoginAsync(TestUser user, string? demoCredential = null)
+            public async Task<Session> LoginAsync(TestUser user, string? demoCredential = null, string password = Password)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Post, "/api/authentication/login")
                 {
-                    Content = JsonContent.Create(new LoginUser { Email = user.Email, Password = Password }),
+                    Content = JsonContent.Create(new LoginUser { Email = user.Email, Password = password }),
                 };
                 if (demoCredential is not null) request.Headers.Add("X-BlazorShop-Demo-Session", demoCredential);
                 using var response = await client.SendAsync(request);
@@ -478,6 +638,94 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     .AsNoTracking().Where(token => token.UserId == user.Id).ToListAsync();
                 Assert.NotEmpty(tokens);
                 Assert.All(tokens, token => Assert.NotNull(token.RevokedAtUtc));
+            }
+
+            public async Task<HttpResponseMessage> ChangePasswordAsync(Session session, bool presentCookie, string? cookieOverride = null)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/authentication/change-password")
+                {
+                    Content = JsonContent.Create(new ChangePassword
+                    {
+                        CurrentPassword = Password,
+                        NewPassword = ChangedPassword,
+                        ConfirmPassword = ChangedPassword,
+                    }),
+                };
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+                var cookie = cookieOverride ?? (presentCookie ? session.Cookie : null);
+                if (cookie is not null) request.Headers.Add("Cookie", cookie);
+                return await client.SendAsync(request);
+            }
+
+            internal static async Task<Session> ReadPasswordChangeSessionAsync(HttpResponseMessage response)
+            {
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.True(body.RootElement.GetProperty("success").GetBoolean());
+                var token = body.RootElement.GetProperty("payload").GetProperty("token").GetString();
+                Assert.False(string.IsNullOrWhiteSpace(token));
+                Assert.False(body.RootElement.TryGetProperty("refreshToken", out _));
+                var cookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-blazorshop-refresh=", StringComparison.Ordinal));
+                return new Session(token!, cookie.Split(';')[0]);
+            }
+
+            public async Task<RefreshToken> TokenAsync(Session session)
+            {
+                var hash = CookieTokenHash(session);
+                await using var scope = app.Services.CreateAsyncScope();
+                var token = await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .AsNoTracking().SingleOrDefaultAsync(item => item.TokenHash == hash);
+                Assert.NotNull(token);
+                return token;
+            }
+
+            public async Task SetFamilyCreatedAtAsync(Session session, DateTime familyCreatedAtUtc)
+            {
+                var hash = CookieTokenHash(session);
+                await using var scope = app.Services.CreateAsyncScope();
+                Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .Where(item => item.TokenHash == hash)
+                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.FamilyCreatedAtUtc, familyCreatedAtUtc)));
+            }
+
+            // Simulates a token issued before stamp binding existed (migrated rows are NULL).
+            public async Task ClearStampHashAsync(Session session)
+            {
+                var hash = CookieTokenHash(session);
+                await using var scope = app.Services.CreateAsyncScope();
+                Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .Where(item => item.TokenHash == hash)
+                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.SecurityStampHash, (string?)null)));
+            }
+
+            public async Task RotateSecurityStampAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+                var stored = await users.FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                Assert.True((await users.UpdateSecurityStampAsync(stored)).Succeeded);
+            }
+
+            public async Task<string> CurrentStampHashAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var stamp = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+                    .Where(item => item.Id == user.Id).Select(item => item.SecurityStamp).SingleAsync();
+                return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp ?? string.Empty)));
+            }
+
+            public async Task<int> ActiveTokenCountAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                return await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .CountAsync(token => token.UserId == user.Id && token.RevokedAtUtc == null);
+            }
+
+            // The cookie carries the escaped raw credential; the store keeps only its SHA-256.
+            private static string CookieTokenHash(Session session)
+            {
+                var raw = Uri.UnescapeDataString(session.Cookie[(session.Cookie.IndexOf('=') + 1)..]);
+                return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)));
             }
 
             public Task<HttpResponseMessage> RefreshAsync(Session session) => SendAsync(HttpMethod.Post, "/api/authentication/refresh-token", session, useCookie: true);

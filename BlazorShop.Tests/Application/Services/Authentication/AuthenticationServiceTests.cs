@@ -633,6 +633,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _userManagerMock.Setup(um => um.GetUserByIdAsync(userId)).ReturnsAsync(user);
             _validationServiceMock.Setup(vs => vs.ValidateAsync(changePasswordDto, _changePasswordValidatorMock.Object)).ReturnsAsync(validationResult);
             _userManagerMock.Setup(um => um.ChangePasswordAsync(user, changePasswordDto.CurrentPassword, changePasswordDto.NewPassword)).ReturnsAsync(true);
+            SetupPasswordChangeSession(userId, presentedRefreshToken: null, onChanged: PasswordChangeSessionResult.Revoked(false));
 
             // Act
             var result = await _authenticationService.ChangePassword(changePasswordDto, userId);
@@ -640,6 +641,62 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             // Assert
             Assert.True(result.Success);
             Assert.Equal("Password changed successfully.", result.Message);
+            Assert.Null(result.Token);
+            Assert.Null(result.RefreshToken);
+            Assert.False(result.ClearRefreshCookie);
+            _userManagerMock.Verify(um => um.ChangePasswordAsync(user, changePasswordDto.CurrentPassword, changePasswordDto.NewPassword), Times.Once);
+        }
+
+        [Fact]
+        public async Task ChangePassword_WithPresentedSession_ReturnsRotatedCredentialAndFreshAccessToken()
+        {
+            var userId = "1";
+            var dto = new ChangePassword { CurrentPassword = "OldPassword123", NewPassword = "NewPassword123", ConfirmPassword = "NewPassword123" };
+            var user = new AppUser { Id = userId, Email = "test@example.com" };
+            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, userId) };
+            _userManagerMock.Setup(um => um.GetUserByIdAsync(userId)).ReturnsAsync(user);
+            _validationServiceMock.Setup(vs => vs.ValidateAsync(dto, _changePasswordValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
+            _userManagerMock.Setup(um => um.ChangePasswordAsync(user, dto.CurrentPassword, dto.NewPassword)).ReturnsAsync(true);
+            _tokenManagerMock.Setup(manager => manager.GenerateAccessToken(claims)).Returns("fresh-access-token");
+            SetupPasswordChangeSession(userId, "presented-cookie", PasswordChangeSessionResult.Rotated("rotated-cookie", claims), "203.0.113.5", "agent");
+
+            var result = await _authenticationService.ChangePassword(dto, userId, "presented-cookie", "203.0.113.5", "agent");
+
+            Assert.True(result.Success);
+            Assert.Equal("fresh-access-token", result.Token);
+            Assert.Equal("rotated-cookie", result.RefreshToken);
+            Assert.False(result.ClearRefreshCookie);
+        }
+
+        [Fact]
+        public async Task ChangePassword_WhenSessionOutcomeIsUnknown_ReturnsNoCredentialAndClearsCookie()
+        {
+            var userId = "1";
+            var dto = new ChangePassword { CurrentPassword = "OldPassword123", NewPassword = "NewPassword123", ConfirmPassword = "NewPassword123" };
+            var user = new AppUser { Id = userId, Email = "test@example.com" };
+            _userManagerMock.Setup(um => um.GetUserByIdAsync(userId)).ReturnsAsync(user);
+            _validationServiceMock.Setup(vs => vs.ValidateAsync(dto, _changePasswordValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
+            _userManagerMock.Setup(um => um.ChangePasswordAsync(user, dto.CurrentPassword, dto.NewPassword)).ReturnsAsync(true);
+            SetupPasswordChangeSession(userId, "presented-cookie", PasswordChangeSessionResult.Failed);
+
+            var result = await _authenticationService.ChangePassword(dto, userId, "presented-cookie");
+
+            Assert.False(result.Success);
+            Assert.Null(result.Token);
+            Assert.Null(result.RefreshToken);
+            Assert.True(result.ClearRefreshCookie);
+        }
+
+        private void SetupPasswordChangeSession(string userId, string? presentedRefreshToken, PasswordChangeSessionResult onChanged,
+            string? ipAddress = null, string? userAgent = null)
+        {
+            // Mirrors the real contract: the password callback runs first, and a rejected
+            // change never reaches session revocation or credential issuance.
+            _tokenManagerMock
+                .Setup(manager => manager.ChangePasswordAndRotateSessionAsync(userId, presentedRefreshToken,
+                    It.IsAny<Func<Task<bool>>>(), ipAddress, userAgent, It.IsAny<CancellationToken>()))
+                .Returns(async (string _, string? _, Func<Task<bool>> changePassword, string? _, string? _, CancellationToken _) =>
+                    await changePassword() ? onChanged : PasswordChangeSessionResult.PasswordRejected);
         }
 
         [Fact]
@@ -710,6 +767,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _userManagerMock
                 .Setup(u => u.ChangePasswordAsync(user, changePasswordDto.CurrentPassword, changePasswordDto.NewPassword))
                 .ReturnsAsync(false);
+            SetupPasswordChangeSession("userId", presentedRefreshToken: null, onChanged: PasswordChangeSessionResult.Revoked(false));
 
             // Act
             var result = await _authenticationService.ChangePassword(changePasswordDto, "userId");

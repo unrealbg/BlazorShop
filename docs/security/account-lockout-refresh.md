@@ -14,8 +14,11 @@ Secure, HttpOnly refresh cookie. The response contract is unchanged.
 Successful administrative lock and deactivation revoke every unrevoked refresh
 token belonging to the target account, including independent browser sessions.
 Replacement links and hashed storage are preserved. Unlock and email confirmation
-do not reactivate revoked tokens; the user must log in again. Role and password
-changes retain their existing refresh behavior.
+do not reactivate revoked tokens; the user must log in again. Role changes retain
+their existing refresh behavior: the next rotation issues claims with the current
+role. A password change revokes every other refresh family of the account and
+continues only the caller's presented session (see
+[atomic refresh rotation](atomic-refresh-rotation.md#family-bounds-security-stamp-binding-and-password-change)).
 
 ## Concurrent issuance and account updates
 
@@ -76,8 +79,10 @@ to bearer validation.
 Immediate access revocation requires a separately approved policy and design, such
 as checking an account/session version during bearer validation with an explicit
 cache invalidation and availability model. A shorter access-token lifetime alone
-reduces the window but does not provide immediate revocation. Global changes for
-role/password updates, logout, or security-stamp validation are outside this fix.
+reduces the window but does not provide immediate revocation. Refresh tokens are
+now bound to the account security stamp and a password change revokes other
+sessions' refresh tokens. Security-stamp validation of access JWTs was approved on
+2026-12-17 and ships as a separate change.
 
 ## Framework references
 

@@ -196,12 +196,13 @@
                 : new ServiceResponse(false, "Unable to confirm logout.");
         }
 
-        public async Task<ServiceResponse> ChangePassword(ChangePassword changePasswordDto, string userId)
+        public async Task<PasswordChangeResult> ChangePassword(ChangePassword changePasswordDto, string userId, string? refreshToken = null,
+            string? ipAddress = null, string? userAgent = null, CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserByIdAsync(userId);
             if (user == null)
             {
-                return new ServiceResponse { Message = "User not found." };
+                return new PasswordChangeResult(false, "User not found.");
             }
 
             var validationResult = await this._validationService.ValidateAsync(
@@ -209,18 +210,43 @@
                                        _changePasswordValidator);
             if (!validationResult.Success)
             {
-                return validationResult;
+                return new PasswordChangeResult(false, validationResult.Message ?? "Validation failed.");
             }
 
-            var result = await _userManager.ChangePasswordAsync(user, changePasswordDto.CurrentPassword, changePasswordDto.NewPassword);
-            if (!result)
+            // The password change and the session revocation commit together: every other
+            // refresh family ends, and only the caller's presented session may continue.
+            var session = await _tokenManager.ChangePasswordAndRotateSessionAsync(
+                userId,
+                refreshToken,
+                () => _userManager.ChangePasswordAsync(user, changePasswordDto.CurrentPassword, changePasswordDto.NewPassword),
+                ipAddress,
+                userAgent,
+                cancellationToken);
+
+            switch (session.Outcome)
             {
-                return new ServiceResponse { Message = "Error occurred while changing password." };
+                case PasswordChangeSessionOutcome.PasswordRejected:
+                    return new PasswordChangeResult(false, "Error occurred while changing password.");
+                case PasswordChangeSessionOutcome.SessionRotated:
+                    _logger.LogInformation($"Password changed successfully for user with ID: {userId}; other sessions were revoked.");
+                    return new PasswordChangeResult(
+                        true,
+                        "Password changed successfully.",
+                        Token: _tokenManager.GenerateAccessToken(session.Claims!),
+                        RefreshToken: session.RefreshToken);
+                case PasswordChangeSessionOutcome.SessionsRevoked:
+                    _logger.LogInformation($"Password changed successfully for user with ID: {userId}; all sessions were revoked.");
+                    return new PasswordChangeResult(
+                        true,
+                        "Password changed successfully.",
+                        ClearRefreshCookie: session.PresentedCredentialRejected);
+                default:
+                    // Unknown commit outcome: return no credential and end the browser session.
+                    return new PasswordChangeResult(
+                        false,
+                        "The password change could not be confirmed. Sign in again to continue.",
+                        ClearRefreshCookie: true);
             }
-
-            _logger.LogInformation($"Password changed successfully for user with ID: {userId}");
-
-            return new ServiceResponse { Success = true, Message = "Password changed successfully." };
         }
 
         public async Task<bool> CheckPasswordAsync(AppUser user, string password)

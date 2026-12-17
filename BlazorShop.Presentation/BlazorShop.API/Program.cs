@@ -94,7 +94,9 @@ namespace BlazorShop.API
                 .Validate(
                     options => !string.IsNullOrWhiteSpace(options.Security.RefreshTokenCookieName)
                         && IsValidSameSiteMode(options.Security.RefreshTokenCookieSameSite)
-                        && options.Security.RefreshTokenLifetimeDays > 0,
+                        && options.Security.RefreshTokenLifetimeDays > 0
+                        && options.Security.RefreshTokenFamilyLifetimeDays > 0
+                        && options.Security.RefreshTokenFamilyLifetimeDays >= options.Security.RefreshTokenLifetimeDays,
                     $"{ApiRuntimeOptions.SectionName}:Security refresh token cookie settings are invalid.")
                 .ValidateOnStart();
 
@@ -399,8 +401,9 @@ namespace BlazorShop.API
                 "Refresh token cookie same-site mode: {SameSiteMode}",
                 runtimeOptions.Security.RefreshTokenCookieSameSite);
             Log.Logger.Information(
-                "Refresh token lifetime: {RefreshTokenLifetimeDays} days",
-                runtimeOptions.Security.RefreshTokenLifetimeDays);
+                "Refresh token lifetime: {RefreshTokenLifetimeDays} days (absolute family lifetime: {RefreshTokenFamilyLifetimeDays} days)",
+                runtimeOptions.Security.RefreshTokenLifetimeDays,
+                runtimeOptions.Security.RefreshTokenFamilyLifetimeDays);
         }
 
         private static StaticFileOptions CreateUploadsStaticFileOptions(string uploadsPath)

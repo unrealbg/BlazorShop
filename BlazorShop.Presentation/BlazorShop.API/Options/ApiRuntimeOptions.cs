@@ -51,6 +51,11 @@ namespace BlazorShop.API.Options
         public string RefreshTokenCookieSameSite { get; set; } = "Strict";
 
         public int RefreshTokenLifetimeDays { get; set; } = 14;
+
+        /// <summary>
+        /// Absolute lifetime of a refresh-token family from its first login, regardless of rotation.
+        /// </summary>
+        public int RefreshTokenFamilyLifetimeDays { get; set; } = 30;
     }
 
     public sealed class PublicApiRateLimitingOptions

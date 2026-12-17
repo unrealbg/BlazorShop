@@ -1,5 +1,6 @@
 @page "/account/settings"
 @inject BlazorShop.Web.Services.Contracts.IPublicStorefrontUrlResolver StorefrontUrlResolver
+@inject BlazorShop.Web.Authentication.Providers.IAuthenticationSessionRefresher SessionRefresher
 @using BlazorShop.Web.Services
 
 <PageTitle>Account Settings</PageTitle>
@@ -75,6 +76,9 @@
             var response = await AuthenticationService.ChangePassword(_changePasswordModel);
             if (response.Success)
             {
+                // The API rotated this browser's refresh cookie and revoked every other session;
+                // keep this tab on the access token bound to the new account stamp.
+                await SessionRefresher.AdoptIssuedTokenAsync(response);
                 NotificationService.NotifySuccess(
                     string.IsNullOrWhiteSpace(response.Message) ? "Password changed successfully." : response.Message,
                     "Password updated",

@@ -13,7 +13,8 @@
 
         Task<ServiceResponse> Logout(string refreshToken, string? ipAddress = null);
 
-        Task<ServiceResponse> ChangePassword(ChangePassword changePasswordDto, string userId);
+        Task<PasswordChangeResult> ChangePassword(ChangePassword changePasswordDto, string userId, string? refreshToken = null,
+            string? ipAddress = null, string? userAgent = null, CancellationToken cancellationToken = default);
 
         Task<ServiceResponse> ConfirmEmail(string email, string token);
 
