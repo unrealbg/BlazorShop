@@ -361,8 +361,22 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 : await _db.Orders.Include(order => order.Lines).AsNoTracking().FirstOrDefaultAsync(order => order.Id == id);
         }
 
-        private Task<IReadOnlyList<GetOrder>> MapOrdersAsync(IReadOnlyCollection<Order> orders)
+        private async Task<IReadOnlyList<GetOrder>> MapOrdersAsync(IReadOnlyCollection<Order> orders)
         {
+            // One query for the whole page, never one per order.
+            var orderIds = orders.Select(order => order.Id).ToArray();
+            var ordersRequiringAttention = orderIds.Length == 0
+                ? new HashSet<Guid>()
+                : (await _db.PaymentProviderEvents
+                    .AsNoTracking()
+                    .Where(providerEvent => providerEvent.OrderId.HasValue
+                        && orderIds.Contains(providerEvent.OrderId.Value)
+                        && providerEvent.ProcessingOutcome == PaymentProviderEventOutcome.RequiresAttention
+                        && providerEvent.ResolvedOn == null)
+                    .Select(providerEvent => providerEvent.OrderId!.Value)
+                    .Distinct()
+                    .ToListAsync())
+                    .ToHashSet();
             IReadOnlyList<GetOrder> result = orders.Select(order =>
             {
                 return new GetOrder
@@ -392,6 +406,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
                     BillingAddress = order.BillingAddressSnapshot,
                     AdminNote = order.AdminNote,
                     Version = order.Version,
+                    RequiresPaymentAttention = ordersRequiringAttention.Contains(order.Id),
                     Lines = order.Lines.Select(line =>
                     {
                         return new GetOrderLine
@@ -410,7 +425,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
                     }),
                 };
             }).ToArray();
-            return Task.FromResult(result);
+            return result;
         }
 
         private async Task LogAsync(string action, Guid orderId, string summary, object metadata)

@@ -128,7 +128,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             await AssertStillReservedAsync(placed);
             await using var assertionContext = _database.CreateContext();
             Assert.Equal(OrderStatus.Pending, (await assertionContext.Orders.SingleAsync()).OrderStatus);
-            Assert.Empty(await assertionContext.AdminAuditLogs.ToListAsync());
+            // AdminAuditLogs is not reset between tests, so only this order's entries are checked.
+            Assert.False(await assertionContext.AdminAuditLogs.AnyAsync(log => log.EntityId == placed.OrderId.ToString()));
         }
 
         [Fact]

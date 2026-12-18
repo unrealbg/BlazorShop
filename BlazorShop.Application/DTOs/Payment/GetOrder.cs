@@ -52,6 +52,12 @@ namespace BlazorShop.Application.DTOs.Payment
 
         public uint Version { get; set; }
 
+        /// <summary>
+        /// Admin views only: an unresolved contradictory Stripe payment is recorded for this order.
+        /// Customer-facing order queries always leave it false.
+        /// </summary>
+        public bool RequiresPaymentAttention { get; set; }
+
         public IEnumerable<GetOrderLine> Lines { get; set; } = Array.Empty<GetOrderLine>();
     }
 }

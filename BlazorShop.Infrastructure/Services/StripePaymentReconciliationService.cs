@@ -17,6 +17,9 @@ namespace BlazorShop.Infrastructure.Services
         private const string CheckoutAsyncPaymentFailed = "checkout.session.async_payment_failed";
         private const string CheckoutExpired = "checkout.session.expired";
 
+        // PaymentProviderEvents.FailureReason column length.
+        private const int FailureReasonMaxLength = 1000;
+
         private readonly IDbContextFactory<AppDbContext> _contextFactory;
         private readonly ILogger<StripePaymentReconciliationService> _logger;
 
@@ -80,6 +83,11 @@ namespace BlazorShop.Infrastructure.Services
             var ledger = await db.PaymentProviderEvents.SingleAsync(
                 item => item.Id == ledgerId,
                 cancellationToken);
+
+            // Stripe reports money received: a contradiction with local state is then a payment
+            // the shop holds but cannot match, which an operator must resolve (RequiresAttention).
+            // Contradictions on unpaid events move no money and stay Rejected.
+            var paidSignal = IsPaidSignal(providerEvent);
             var paymentTransaction = await ResolveAndLockTransactionAsync(db, providerEvent, cancellationToken);
             if (paymentTransaction is null)
             {
@@ -89,6 +97,7 @@ namespace BlazorShop.Infrastructure.Services
                     ledger,
                     providerEvent,
                     "No local Stripe payment transaction matches the signed event correlation values.",
+                    requiresAttention: paidSignal && ReferencesLocalIdentity(providerEvent),
                     cancellationToken);
             }
 
@@ -100,12 +109,15 @@ namespace BlazorShop.Infrastructure.Services
                 .SingleOrDefault();
             if (order is null)
             {
+                // Never point the ledger at a missing row; the ids stay in the diagnostics.
+                ledger.OrderId = null;
                 return await RejectAsync(
                     db,
                     transaction,
                     ledger,
                     providerEvent,
                     "The correlated local order does not exist.",
+                    requiresAttention: paidSignal,
                     cancellationToken);
             }
 
@@ -118,6 +130,7 @@ namespace BlazorShop.Infrastructure.Services
                     ledger,
                     providerEvent,
                     identityFailure,
+                    requiresAttention: paidSignal,
                     cancellationToken);
             }
 
@@ -130,6 +143,7 @@ namespace BlazorShop.Infrastructure.Services
                     ledger,
                     providerEvent,
                     monetaryFailure,
+                    requiresAttention: paidSignal,
                     cancellationToken);
             }
 
@@ -142,6 +156,7 @@ namespace BlazorShop.Infrastructure.Services
                     ledger,
                     providerEvent,
                     target.RejectionReason,
+                    requiresAttention: paidSignal,
                     cancellationToken);
             }
 
@@ -158,6 +173,7 @@ namespace BlazorShop.Infrastructure.Services
                     ledger,
                     providerEvent,
                     providerIdentityFailure,
+                    requiresAttention: paidSignal,
                     cancellationToken);
             }
 
@@ -187,12 +203,22 @@ namespace BlazorShop.Infrastructure.Services
 
             if (paymentTransaction.Status != PaymentTransactionStatus.Pending)
             {
+                // Paid after a local failure/cancellation: money taken for a released order.
+                // Failed after Paid: an order treated as paid may ship without money.
+                // Anything else (expiry after Paid, failure/expiry after another terminal state)
+                // moves no money and stays Rejected.
+                var moneyAtRisk =
+                    (target.Status.Value == PaymentTransactionStatus.Paid
+                        && paymentTransaction.Status is PaymentTransactionStatus.Failed or PaymentTransactionStatus.Cancelled)
+                    || (target.Status.Value == PaymentTransactionStatus.Failed
+                        && paymentTransaction.Status == PaymentTransactionStatus.Paid);
                 return await RejectAsync(
                     db,
                     transaction,
                     ledger,
                     providerEvent,
                     $"Illegal payment transition {paymentTransaction.Status} -> {target.Status.Value}.",
+                    requiresAttention: moneyAtRisk,
                     cancellationToken);
             }
 
@@ -213,6 +239,7 @@ namespace BlazorShop.Infrastructure.Services
                     providerEvent,
                     inventoryResult.ErrorMessage
                     ?? $"Inventory transition was not legal: {inventoryResult.Outcome}.",
+                    requiresAttention: target.Status.Value == PaymentTransactionStatus.Paid,
                     cancellationToken);
             }
 
@@ -230,6 +257,35 @@ namespace BlazorShop.Infrastructure.Services
                 paymentTransaction.Status);
             return StripePaymentReconciliationOutcome.Processed;
         }
+
+        /// <summary>
+        /// Stripe reports money received: a completed paid session, a succeeded async payment, or
+        /// a zero-amount session that needed no payment.
+        /// </summary>
+        private static bool IsPaidSignal(StripeWebhookEventData providerEvent)
+        {
+            var noPaymentRequired = string.Equals(
+                providerEvent.PaymentStatus,
+                "no_payment_required",
+                StringComparison.OrdinalIgnoreCase);
+            if (string.Equals(providerEvent.EventType, CheckoutCompleted, StringComparison.Ordinal))
+            {
+                return string.Equals(providerEvent.PaymentStatus, "paid", StringComparison.OrdinalIgnoreCase)
+                    || (noPaymentRequired && providerEvent.AmountTotal == 0);
+            }
+
+            return string.Equals(providerEvent.EventType, CheckoutAsyncPaymentSucceeded, StringComparison.Ordinal)
+                && (!noPaymentRequired || providerEvent.AmountTotal == 0);
+        }
+
+        /// <summary>
+        /// Whether the event names this shop's checkout (order or transaction GUIDs in metadata or
+        /// client_reference_id). Events without them belong to another integration on the account.
+        /// </summary>
+        private static bool ReferencesLocalIdentity(StripeWebhookEventData providerEvent) =>
+            providerEvent.OrderId.HasValue
+            || providerEvent.PaymentTransactionId.HasValue
+            || Guid.TryParse(providerEvent.ClientReferenceId, out _);
 
         private static async Task<PaymentTransaction?> ResolveAndLockTransactionAsync(
             AppDbContext db,
@@ -497,8 +553,28 @@ namespace BlazorShop.Infrastructure.Services
             PaymentProviderEvent ledger,
             StripeWebhookEventData providerEvent,
             string reason,
+            bool requiresAttention,
             CancellationToken cancellationToken)
         {
+            if (requiresAttention)
+            {
+                // Recorded durably and acknowledged; order and stock are left exactly as they are.
+                var details = TruncateFailureReason($"{reason} {DescribeProviderIdentity(providerEvent)}");
+                CompleteLedger(ledger, PaymentProviderEventOutcome.RequiresAttention, details);
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                _logger.LogError(
+                    "Stripe event {StripeEventId} ({StripeEventType}) requires operator attention: session {StripeSessionId}, payment intent {StripePaymentIntentId}, order {OrderId}, transaction {PaymentTransactionId}: {FailureReason}",
+                    providerEvent.EventId,
+                    providerEvent.EventType,
+                    providerEvent.SessionId,
+                    providerEvent.PaymentIntentId,
+                    ledger.OrderId,
+                    ledger.PaymentTransactionId,
+                    details);
+                return StripePaymentReconciliationOutcome.RequiresAttention;
+            }
+
             CompleteLedger(ledger, PaymentProviderEventOutcome.Rejected, reason);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
@@ -510,6 +586,20 @@ namespace BlazorShop.Infrastructure.Services
                 reason);
             return StripePaymentReconciliationOutcome.Rejected;
         }
+
+        /// <summary>
+        /// Everything an operator needs to find the payment in the Stripe Dashboard, including
+        /// metadata ids that may not exist locally (those are never written to the FK columns).
+        /// </summary>
+        private static string DescribeProviderIdentity(StripeWebhookEventData providerEvent) =>
+            $"[Stripe session={providerEvent.SessionId ?? "none"}; payment_intent={providerEvent.PaymentIntentId ?? "none"}; "
+            + $"metadata order_id={providerEvent.OrderId?.ToString("D") ?? "none"}; "
+            + $"metadata payment_transaction_id={providerEvent.PaymentTransactionId?.ToString("D") ?? "none"}; "
+            + $"client_reference_id={providerEvent.ClientReferenceId ?? "none"}; "
+            + $"amount={providerEvent.AmountTotal?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"} {providerEvent.Currency ?? string.Empty}]";
+
+        private static string TruncateFailureReason(string value) =>
+            value.Length <= FailureReasonMaxLength ? value : value[..(FailureReasonMaxLength - 3)] + "...";
 
         private static void CompleteLedger(
             PaymentProviderEvent ledger,

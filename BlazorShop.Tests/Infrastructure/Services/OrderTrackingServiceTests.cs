@@ -227,6 +227,85 @@ namespace BlazorShop.Tests.Infrastructure.Services
             Assert.Equal(FulfillmentStatus.NotStarted, order.FulfillmentStatus);
         }
 
+        [Fact]
+        public async Task UnresolvedPaymentAttention_BlocksFulfillmentAndTracking_UntilResolved()
+        {
+            await using var context = CreateContext();
+            var order = PaidStripeOrder();
+            var attention = AttentionEvent(order.Id, PaymentProviderEventOutcome.RequiresAttention);
+            context.AddRange(order, attention);
+            await context.SaveChangesAsync();
+            var service = new OrderTrackingService(context, Mock.Of<IEmailService>());
+
+            var blockedShipping = await service.TransitionFulfillmentAsync(order.Id, "Shipped");
+            var blockedTracking = await service.UpdateTrackingDetailsAsync(order.Id, "UPS", "1Z", "https://example.com/t");
+
+            Assert.Equal(OrderTrackingTransitionOutcome.Conflict, blockedShipping.Outcome);
+            Assert.Equal(OrderTrackingService.UnresolvedPaymentAttentionMessage, blockedShipping.ErrorMessage);
+            Assert.Equal(OrderTrackingTransitionOutcome.Conflict, blockedTracking.Outcome);
+            Assert.Equal(FulfillmentStatus.NotStarted, (await context.Orders.AsNoTracking().SingleAsync()).FulfillmentStatus);
+
+            attention.ResolvedOn = DateTime.UtcNow;
+            attention.ResolutionNote = "Refunded in Stripe.";
+            await context.SaveChangesAsync();
+
+            var allowed = await service.TransitionFulfillmentAsync(order.Id, "Shipped");
+
+            Assert.Equal(OrderTrackingTransitionOutcome.Applied, allowed.Outcome);
+            Assert.Equal(FulfillmentStatus.Shipped, (await context.Orders.AsNoTracking().SingleAsync()).FulfillmentStatus);
+        }
+
+        [Theory]
+        [InlineData(PaymentProviderEventOutcome.Rejected)]
+        [InlineData(PaymentProviderEventOutcome.Processed)]
+        [InlineData(PaymentProviderEventOutcome.Ignored)]
+        public async Task OtherPaymentEvents_DoNotBlockFulfillment(PaymentProviderEventOutcome outcome)
+        {
+            await using var context = CreateContext();
+            var order = PaidStripeOrder();
+            context.AddRange(order, AttentionEvent(order.Id, outcome));
+            await context.SaveChangesAsync();
+            var service = new OrderTrackingService(context, Mock.Of<IEmailService>());
+
+            var result = await service.TransitionFulfillmentAsync(order.Id, "Shipped");
+
+            Assert.Equal(OrderTrackingTransitionOutcome.Applied, result.Outcome);
+        }
+
+        [Fact]
+        public async Task AttentionOnAnotherOrder_DoesNotBlockThisOrder()
+        {
+            await using var context = CreateContext();
+            var order = PaidStripeOrder();
+            context.AddRange(order, AttentionEvent(Guid.NewGuid(), PaymentProviderEventOutcome.RequiresAttention));
+            await context.SaveChangesAsync();
+            var service = new OrderTrackingService(context, Mock.Of<IEmailService>());
+
+            var result = await service.TransitionFulfillmentAsync(order.Id, "Shipped");
+
+            Assert.Equal(OrderTrackingTransitionOutcome.Applied, result.Outcome);
+        }
+
+        private static Order PaidStripeOrder() => new()
+        {
+            Id = Guid.NewGuid(),
+            UserId = "user-1",
+            Reference = $"attention-{Guid.NewGuid():N}",
+            OrderStatus = OrderStatus.Confirmed,
+            PaymentStatus = OrderPaymentStatus.Paid,
+            PaymentMethod = OrderPaymentMethod.Stripe,
+            FulfillmentStatus = FulfillmentStatus.NotStarted,
+        };
+
+        private static PaymentProviderEvent AttentionEvent(Guid orderId, PaymentProviderEventOutcome outcome) => new()
+        {
+            Provider = PaymentProviderNames.Stripe,
+            ProviderEventId = $"evt_{Guid.NewGuid():N}",
+            EventType = "checkout.session.async_payment_failed",
+            OrderId = orderId,
+            ProcessingOutcome = outcome,
+        };
+
         private static AppDbContext CreateContext()
         {
             var options = new DbContextOptionsBuilder<AppDbContext>()

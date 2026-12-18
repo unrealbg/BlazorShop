@@ -1407,7 +1407,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Fact]
-        public async Task LocalFailureWinningAgainstPaidWebhook_LeavesConsistentFailureAndRejectsEvent()
+        public async Task LocalFailureWinningAgainstPaidWebhook_LeavesConsistentFailureAndFlagsEventForAttention()
         {
             var seed = await SeedAmbiguousStripeCheckoutAsync();
             var authorization = await CreateDefinitiveFailureAuthorizationAsync(seed);
@@ -1424,7 +1424,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             localLock.Release.SetResult();
 
             Assert.Equal(StripePaymentStateTransitionOutcome.Applied, (await compensationTask).Outcome);
-            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, await reconciliationTask);
+            // Stripe took the money for an order that was failed locally: an operator must review it.
+            Assert.Equal(StripePaymentReconciliationOutcome.RequiresAttention, await reconciliationTask);
             await ExpireCheckoutLeaseAsync();
             var retry = await ExecuteAsync(seed.Checkout, "customer-1", seed.Key, seed.Provider);
 
@@ -1438,7 +1439,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 CheckoutIdempotencyState.Failed);
             await using var context = _database.CreateContext();
             Assert.Equal(
-                PaymentProviderEventOutcome.Rejected,
+                PaymentProviderEventOutcome.RequiresAttention,
                 (await context.PaymentProviderEvents.SingleAsync()).ProcessingOutcome);
         }
 

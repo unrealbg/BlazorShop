@@ -68,6 +68,7 @@ namespace BlazorShop.Infrastructure.Services
                     StripePaymentReconciliationOutcome.Processed => StripeWebhookHandlingResult.Processed,
                     StripePaymentReconciliationOutcome.Duplicate => StripeWebhookHandlingResult.Duplicate,
                     StripePaymentReconciliationOutcome.Rejected => StripeWebhookHandlingResult.Rejected,
+                    StripePaymentReconciliationOutcome.RequiresAttention => StripeWebhookHandlingResult.RequiresAttention,
                     StripePaymentReconciliationOutcome.Ignored => StripeWebhookHandlingResult.Ignored,
                     _ => throw new InvalidOperationException("Unknown Stripe reconciliation outcome."),
                 };

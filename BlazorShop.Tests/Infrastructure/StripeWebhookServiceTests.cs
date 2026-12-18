@@ -58,6 +58,24 @@ namespace BlazorShop.Tests.Infrastructure
         }
 
         [Theory]
+        [InlineData(StripePaymentReconciliationOutcome.RequiresAttention, StripeWebhookHandlingResult.RequiresAttention)]
+        [InlineData(StripePaymentReconciliationOutcome.Rejected, StripeWebhookHandlingResult.Rejected)]
+        public async Task HandleAsync_ReportsContradictoryOutcomesDistinctly(
+            StripePaymentReconciliationOutcome outcome,
+            StripeWebhookHandlingResult expected)
+        {
+            var stripeEvent = SetupEvent("checkout.session.completed", "paid");
+            _reconciliation.Setup(service => service.ReconcileAsync(
+                    stripeEvent,
+                    It.IsAny<CancellationToken>()))
+                .ReturnsAsync(outcome);
+
+            var result = await _service.HandleAsync("{}", "valid-signature");
+
+            Assert.Equal(expected, result);
+        }
+
+        [Theory]
         [InlineData("checkout.session.async_payment_failed")]
         [InlineData("checkout.session.expired")]
         public async Task HandleAsync_FailureEvent_IsReconciled(string eventType)

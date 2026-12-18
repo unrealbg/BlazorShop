@@ -24,6 +24,13 @@ namespace BlazorShop.Domain.Entities.Payment
 
         public DateTime? ProcessedOn { get; set; }
 
+        /// <summary>When an operator resolved a <see cref="PaymentProviderEventOutcome.RequiresAttention"/> event.</summary>
+        public DateTime? ResolvedOn { get; set; }
+
+        public string? ResolvedByUserId { get; set; }
+
+        public string? ResolutionNote { get; set; }
+
         public PaymentTransaction? PaymentTransaction { get; set; }
 
         public Order? Order { get; set; }

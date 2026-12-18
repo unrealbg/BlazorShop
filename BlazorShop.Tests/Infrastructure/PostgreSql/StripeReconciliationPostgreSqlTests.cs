@@ -92,7 +92,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         [Theory]
         [InlineData(999, "eur", "Stripe amount mismatch")]
         [InlineData(1000, "usd", "Stripe currency mismatch")]
-        public async Task PaidMonetaryMismatch_IsDurablyRejectedWithoutCommerceEffects(
+        public async Task PaidMonetaryMismatch_RequiresAttentionWithoutCommerceEffects(
             long amountMinor,
             string currency,
             string reason)
@@ -106,44 +106,45 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
 
             var outcome = await CreateService().ReconcileAsync(providerEvent);
 
-            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, outcome);
-            await AssertRejectedAsync(seed, reason);
+            // Stripe reports money received that does not match: an operator must review it.
+            Assert.Equal(StripePaymentReconciliationOutcome.RequiresAttention, outcome);
+            await AssertRequiresAttentionAsync(seed, reason);
         }
 
         [Fact]
-        public async Task ProviderSessionMismatch_IsRejected()
+        public async Task ProviderSessionMismatch_RequiresAttention()
         {
             var seed = await SeedPendingPaymentAsync();
 
             var outcome = await CreateService().ReconcileAsync(
                 CreateEvent(seed, "evt_session_mismatch") with { SessionId = "cs_wrong" });
 
-            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, outcome);
-            await AssertRejectedAsync(seed, "SessionId");
+            Assert.Equal(StripePaymentReconciliationOutcome.RequiresAttention, outcome);
+            await AssertRequiresAttentionAsync(seed, "SessionId");
         }
 
         [Fact]
-        public async Task ProviderPaymentIntentMismatch_IsRejected()
+        public async Task ProviderPaymentIntentMismatch_RequiresAttention()
         {
             var seed = await SeedPendingPaymentAsync();
 
             var outcome = await CreateService().ReconcileAsync(
                 CreateEvent(seed, "evt_intent_mismatch") with { PaymentIntentId = "pi_wrong" });
 
-            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, outcome);
-            await AssertRejectedAsync(seed, "PaymentIntentId");
+            Assert.Equal(StripePaymentReconciliationOutcome.RequiresAttention, outcome);
+            await AssertRequiresAttentionAsync(seed, "PaymentIntentId");
         }
 
         [Fact]
-        public async Task TransactionAndOrderMetadataMismatch_IsRejected()
+        public async Task TransactionAndOrderMetadataMismatch_RequiresAttention()
         {
             var seed = await SeedPendingPaymentAsync();
 
             var outcome = await CreateService().ReconcileAsync(
                 CreateEvent(seed, "evt_order_mismatch") with { OrderId = Guid.NewGuid() });
 
-            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, outcome);
-            await AssertRejectedAsync(seed, "order_id");
+            Assert.Equal(StripePaymentReconciliationOutcome.RequiresAttention, outcome);
+            await AssertRequiresAttentionAsync(seed, "order_id");
         }
 
         [Fact]
@@ -208,9 +209,11 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Theory]
-        [InlineData("checkout.session.async_payment_failed")]
-        [InlineData("checkout.session.expired")]
-        public async Task PaidThenLateFailureOrExpiry_DoesNotDowngradeOrRestoreStock(string lateEventType)
+        [InlineData("checkout.session.async_payment_failed", StripePaymentReconciliationOutcome.RequiresAttention)]
+        [InlineData("checkout.session.expired", StripePaymentReconciliationOutcome.Rejected)]
+        public async Task PaidThenLateFailureOrExpiry_DoesNotDowngradeOrRestoreStock(
+            string lateEventType,
+            StripePaymentReconciliationOutcome expected)
         {
             var seed = await SeedPendingPaymentAsync();
             var service = CreateService();
@@ -221,7 +224,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             var late = await service.ReconcileAsync(
                 CreateEvent(seed, $"evt_late_{lateEventType}", lateEventType, null));
 
-            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, late);
+            // A failure after payment may mean the order ships without money; a late expiry is benign.
+            Assert.Equal(expected, late);
             await AssertStateAsync(
                 seed,
                 PaymentTransactionStatus.Paid,
@@ -286,7 +290,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Fact]
-        public async Task UnknownTransaction_IsRejectedWithoutInventingCommerceState()
+        public async Task UnknownTransactionWithOurReference_RequiresAttentionWithoutInventingCommerceState()
         {
             await _database.ResetDatabaseAsync();
             var unknownOrderId = Guid.NewGuid();
@@ -306,12 +310,45 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
 
             var outcome = await CreateService().ReconcileAsync(providerEvent);
 
-            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, outcome);
+            Assert.Equal(StripePaymentReconciliationOutcome.RequiresAttention, outcome);
             await using var context = _database.CreateContext();
             Assert.Empty(await context.Orders.ToListAsync());
             Assert.Empty(await context.PaymentTransactions.ToListAsync());
             var ledger = Assert.Single(await context.PaymentProviderEvents.ToListAsync());
-            Assert.Equal(PaymentProviderEventOutcome.Rejected, ledger.ProcessingOutcome);
+            Assert.Equal(PaymentProviderEventOutcome.RequiresAttention, ledger.ProcessingOutcome);
+            // The ids do not exist locally, so the foreign keys stay empty and the ids are kept as text.
+            Assert.Null(ledger.OrderId);
+            Assert.Null(ledger.PaymentTransactionId);
+            Assert.Contains(unknownOrderId.ToString("D"), ledger.FailureReason, StringComparison.Ordinal);
+            Assert.Contains("session=cs_unknown", ledger.FailureReason, StringComparison.Ordinal);
+            Assert.Contains("payment_intent=pi_unknown", ledger.FailureReason, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task UnknownTransactionWithoutOurReference_StaysRejected()
+        {
+            await _database.ResetDatabaseAsync();
+            var providerEvent = new StripeWebhookEventData(
+                "evt_foreign",
+                "checkout.session.completed",
+                DateTime.UtcNow,
+                "cs_foreign",
+                "pi_foreign",
+                null,
+                "another-integration-ref",
+                null,
+                "paid",
+                1000,
+                "eur",
+                "complete");
+
+            var outcome = await CreateService().ReconcileAsync(providerEvent);
+
+            Assert.Equal(StripePaymentReconciliationOutcome.Rejected, outcome);
+            await using var context = _database.CreateContext();
+            Assert.Equal(
+                PaymentProviderEventOutcome.Rejected,
+                (await context.PaymentProviderEvents.SingleAsync()).ProcessingOutcome);
         }
 
         [Fact]
@@ -355,7 +392,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             var outcomes = await Task.WhenAll(first, second);
 
             Assert.Contains(StripePaymentReconciliationOutcome.Processed, outcomes);
-            Assert.Contains(StripePaymentReconciliationOutcome.Rejected, outcomes);
+            // The losing session is also reported paid by Stripe: money an operator must review.
+            Assert.Contains(StripePaymentReconciliationOutcome.RequiresAttention, outcomes);
             await using var context = _database.CreateContext();
             var transaction = await context.PaymentTransactions.FindAsync(seed.PaymentTransactionId);
             Assert.Contains(transaction!.ProviderSessionId, new[] { "cs_a", "cs_b" });
@@ -507,6 +545,22 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 seed.ExpectedAmountMinor,
                 seed.Currency.ToLowerInvariant(),
                 "complete");
+
+        private async Task AssertRequiresAttentionAsync(PaymentSeed seed, string reasonFragment)
+        {
+            await AssertStateAsync(
+                seed,
+                PaymentTransactionStatus.Pending,
+                OrderPaymentStatus.Pending,
+                InventoryReservationStatus.Reserved,
+                expectedStock: 4,
+                expectedEvents: 1);
+            await using var context = _database.CreateContext();
+            var ledger = await context.PaymentProviderEvents.SingleAsync();
+            Assert.Equal(PaymentProviderEventOutcome.RequiresAttention, ledger.ProcessingOutcome);
+            Assert.Null(ledger.ResolvedOn);
+            Assert.Contains(reasonFragment, ledger.FailureReason!, StringComparison.OrdinalIgnoreCase);
+        }
 
         private async Task AssertRejectedAsync(PaymentSeed seed, string reasonFragment)
         {

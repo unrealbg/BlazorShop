@@ -9,6 +9,9 @@ namespace BlazorShop.Infrastructure.Services
 
     public class OrderTrackingService : IOrderTrackingService
     {
+        public const string UnresolvedPaymentAttentionMessage =
+            "This order has an unresolved payment discrepancy reported by Stripe. Review and resolve it under payment events before fulfilling the order.";
+
         private readonly AppDbContext _db;
         private readonly IEmailService _email;
 
@@ -55,6 +58,11 @@ namespace BlazorShop.Infrastructure.Services
             if (!OrderLifecyclePolicy.CanFulfill(order, out var reason))
             {
                 return new(OrderTrackingTransitionOutcome.Conflict, reason);
+            }
+
+            if (await HasUnresolvedPaymentAttentionAsync(order.Id, cancellationToken))
+            {
+                return new(OrderTrackingTransitionOutcome.Conflict, UnresolvedPaymentAttentionMessage);
             }
 
             order.ShippingCarrier = carrier;
@@ -125,6 +133,11 @@ namespace BlazorShop.Infrastructure.Services
                 return new(OrderTrackingTransitionOutcome.Conflict, reason);
             }
 
+            if (await HasUnresolvedPaymentAttentionAsync(order.Id, cancellationToken))
+            {
+                return new(OrderTrackingTransitionOutcome.Conflict, UnresolvedPaymentAttentionMessage);
+            }
+
             if (!OrderLifecyclePolicy.CanTransitionFulfillment(order, target, out _))
             {
                 return new(
@@ -190,6 +203,17 @@ namespace BlazorShop.Infrastructure.Services
                 $"<p>Your order <b>{order.Reference}</b> fulfillment status changed to <b>{target}</b>.</p>");
             return new(OrderTrackingTransitionOutcome.Applied);
         }
+
+        // A contradictory Stripe payment (e.g. a failure after the order was treated as paid)
+        // blocks fulfillment until an operator resolves it.
+        private Task<bool> HasUnresolvedPaymentAttentionAsync(Guid orderId, CancellationToken cancellationToken) =>
+            _db.PaymentProviderEvents
+                .AsNoTracking()
+                .AnyAsync(
+                    providerEvent => providerEvent.OrderId == orderId
+                        && providerEvent.ProcessingOutcome == PaymentProviderEventOutcome.RequiresAttention
+                        && providerEvent.ResolvedOn == null,
+                    cancellationToken);
 
         private async Task NotifyAsync(string? email, string subject, string body)
         {

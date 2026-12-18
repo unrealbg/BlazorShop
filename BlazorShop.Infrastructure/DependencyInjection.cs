@@ -176,6 +176,7 @@
             services.AddScoped<IAdminSettingsService, AdminSettingsService>();
             services.AddScoped<IAdminInventoryService, AdminInventoryService>();
             services.AddScoped<IAdminOrderService, AdminOrderService>();
+            services.AddScoped<IAdminPaymentEventService, AdminPaymentEventService>();
 
             services.AddScoped<ICategoryRepository, CategoryRepository>();
 
