@@ -228,6 +228,17 @@
                 this.ToastService.ShowSuccessToast("Saved");
                 await OnInitializedAsync();
             }
+            else if (tRes.Success || sRes.Success)
+            {
+                // The two writes are separate: one may already be persisted. Say which part was
+                // saved and reload the authoritative order data instead of keeping stale rows.
+                var failed = tRes.Success ? sRes : tRes;
+                var detail = string.IsNullOrWhiteSpace(failed.Message) ? string.Empty : $" {failed.Message}";
+                this.ToastService.ShowWarningToast(tRes.Success
+                    ? $"Tracking saved, but the shipping status was not updated.{detail}"
+                    : $"Shipping status saved, but tracking was not updated.{detail}");
+                await OnInitializedAsync();
+            }
             else
             {
                 this.ToastService.ShowErrorToast("Failed to save");

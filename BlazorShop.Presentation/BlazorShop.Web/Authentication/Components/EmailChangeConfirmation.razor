@@ -1,8 +1,10 @@
 @page "/confirm-email-change"
 @layout AccessLayout
+@implements IDisposable
 @inject BlazorShop.Web.Authentication.Providers.IAuthenticatedClientStateCleaner AuthenticatedClientStateCleaner
 @inject BlazorShop.Web.Authentication.Providers.IAuthenticationStateNotifier AuthenticationStateNotifier
 @inject BlazorShop.Web.Authentication.Providers.IAuthenticationSessionCoordinator SessionCoordinator
+@inject BlazorShop.Web.Authentication.Providers.EmailChangeConfirmationState ConfirmationState
 
 <PageTitle>Confirm email change | BlazorShop</PageTitle>
 <HeadContent>
@@ -22,16 +24,17 @@
     {
         <div class="v2-notice v2-notice-success" role="status">Your sign-in email was changed. Every signed-in session has ended.</div>
         <p class="v2-muted">Sign in with <strong class="break-all">@_newEmail</strong>.</p>
-        <a href="/authentication/login/account" class="bs-button bs-button-primary v2-full">Go to Login</a>
+        <a href="/authentication/login/account" class="bs-button bs-button-primary v2-full" @onclick="ConfirmationState.Clear">Go to Login</a>
     }
     else
     {
         <div class="v2-notice v2-notice-error" role="status">@InvalidLinkMessage</div>
-        <a href="/authentication/login/account" class="bs-button bs-button-primary v2-full">Go to Login</a>
+        <a href="/authentication/login/account" class="bs-button bs-button-primary v2-full" @onclick="ConfirmationState.Clear">Go to Login</a>
     }
 </section>
 
 @code {
+    private const string PagePath = "confirm-email-change";
     private const string InvalidLinkMessage =
         "This email change link is invalid or has expired. Sign in and request a new email change from your account settings.";
 
@@ -49,19 +52,30 @@
         }
 
         _started = true;
+        NavigationManager.LocationChanged += OnLocationChanged;
         var currentUri = NavigationManager.Uri;
         var hasLink = EmailChangeConfirmationModel.TryParseFragment(currentUri, out var link);
 
         // The fragment carries a single-use credential: drop it from the address bar and this
         // history entry (history.replaceState through the router) before anything else runs.
+        // A new link attempt never shows the outcome of an earlier one.
         var fragmentStart = currentUri.IndexOf('#');
         if (fragmentStart >= 0)
         {
+            ConfirmationState.Clear();
             NavigationManager.NavigateTo(currentUri[..fragmentStart], new NavigationOptions { ReplaceHistoryEntry = true });
         }
 
         if (!hasLink)
         {
+            // The sign-out after a successful confirmation changes the authentication state, and
+            // AuthorizeRouteView renders this page again without the (scrubbed) fragment.
+            if (ConfirmationState.ConfirmedEmail is { } confirmedEmail)
+            {
+                _newEmail = confirmedEmail;
+                _isSuccess = true;
+            }
+
             _isLoading = false;
             return;
         }
@@ -73,6 +87,9 @@
             {
                 _newEmail = link.NewEmail;
                 _isSuccess = true;
+
+                // Before the sign-out: an instance rendered again by it reads this outcome.
+                ConfirmationState.SetConfirmed(link.NewEmail);
                 await SignOutLocallyAsync();
             }
         }
@@ -106,4 +123,17 @@
             AuthenticationStateNotifier.NotifyAuthenticationState();
         }
     }
+
+    // Leaving the page ends the outcome, so a later visit without a link shows the invalid
+    // message. Not cleared on dispose: the re-render after the sign-out disposes this instance.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var path = NavigationManager.ToBaseRelativePath(args.Location).Split('#', '?')[0];
+        if (!string.Equals(path, PagePath, StringComparison.OrdinalIgnoreCase))
+        {
+            ConfirmationState.Clear();
+        }
+    }
+
+    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
 }

@@ -177,8 +177,9 @@
 
             var result = await _apiCallHelper.ApiCallTypeCall<PasswordChangeModel>(currentApiCall);
 
+            // 400 and 429 carry a message for the user.
             return result is null || !result.IsSuccessStatusCode
-                       ? _apiCallHelper.ConnectionError()
+                       ? await ReadFailureAsync(result)
                        : await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
         }
 
@@ -254,8 +255,9 @@
 
             var result = await _apiCallHelper.ApiCallTypeCall<UpdateProfileModel>(currentApiCall);
 
+            // 400 and 429 carry a message for the user.
             return result is null || !result.IsSuccessStatusCode
-                ? _apiCallHelper.ConnectionError()
+                ? await ReadFailureAsync(result)
                 : await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
         }
 

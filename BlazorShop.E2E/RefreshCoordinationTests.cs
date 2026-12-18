@@ -285,7 +285,7 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             await Expect(other).ToHaveURLAsync(new Regex("/account$"));
             await Page.WaitForFunctionAsync("email => { try { const token=sessionStorage.getItem('token'); return !!token && Object.values(JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))).includes(email); } catch { return false; } }", secondUser.UserEmail);
             await NavigateAsync(Page, "/account/profile");
-            await Expect(Page.GetByLabel("Email Address", new() { Exact = true })).ToHaveValueAsync(secondUser.UserEmail);
+            await Expect(Page.Locator("[data-testid=\"profile-sign-in-email\"]")).ToHaveTextAsync(secondUser.UserEmail);
             await AssertMetadataOnlyAsync(Page);
         }
         finally { release.TrySetResult(); await application.RemoveScenarioAsync(firstUser); await application.RemoveScenarioAsync(secondUser); }

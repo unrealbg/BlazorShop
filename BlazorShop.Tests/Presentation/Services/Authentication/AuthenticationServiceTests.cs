@@ -471,5 +471,56 @@ namespace BlazorShop.Tests.Presentation.Services.Authentication
             Assert.True(result.Success);
             Assert.Equal("Password changed successfully.", result.Message);
         }
+
+        [Theory]
+        [InlineData(HttpStatusCode.TooManyRequests, "Too many requests. Please try again later.")]
+        [InlineData(HttpStatusCode.BadRequest, "Full name is required.")]
+        public async Task UpdateProfile_PropagatesTheServerFailureMessage(HttpStatusCode status, string message)
+        {
+            this._httpClientHelperMock.Setup(h => h.GetPrivateClientAsync()).ReturnsAsync(new HttpClient());
+            this._apiCallHelperMock
+                .Setup(a => a.ApiCallTypeCall<UpdateProfileModel>(It.IsAny<ApiCall>()))
+                .ReturnsAsync(new HttpResponseMessage(status) { Content = JsonContent.Create(new { message }) });
+
+            var result = await this._authenticationService.UpdateProfile(new UpdateProfileModel { FullName = "Name" });
+
+            Assert.False(result.Success);
+            Assert.Equal(message, result.Message);
+            this._apiCallHelperMock.Verify(a => a.ConnectionError(), Times.Never);
+        }
+
+        [Theory]
+        [InlineData(HttpStatusCode.TooManyRequests, "Too many requests. Please try again later.")]
+        [InlineData(HttpStatusCode.BadRequest, "The current password is incorrect.")]
+        public async Task ChangePassword_PropagatesTheServerFailureMessage(HttpStatusCode status, string message)
+        {
+            this._httpClientHelperMock.Setup(h => h.GetPrivateClientAsync()).ReturnsAsync(new HttpClient());
+            this._apiCallHelperMock
+                .Setup(a => a.ApiCallTypeCall<PasswordChangeModel>(It.IsAny<ApiCall>()))
+                .ReturnsAsync(new HttpResponseMessage(status) { Content = JsonContent.Create(new { success = false, message }) });
+
+            var result = await this._authenticationService.ChangePassword(new PasswordChangeModel());
+
+            Assert.False(result.Success);
+            Assert.Equal(message, result.Message);
+            this._apiCallHelperMock.Verify(a => a.ConnectionError(), Times.Never);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task UpdateProfile_FallsBackToConnectionError_WithoutAServerMessage(bool nullResult)
+        {
+            this._httpClientHelperMock.Setup(h => h.GetPrivateClientAsync()).ReturnsAsync(new HttpClient());
+            this._apiCallHelperMock
+                .Setup(a => a.ApiCallTypeCall<UpdateProfileModel>(It.IsAny<ApiCall>()))
+                .ReturnsAsync(nullResult ? null! : new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("<html>bad gateway</html>") });
+            this._apiCallHelperMock.Setup(a => a.ConnectionError()).Returns(new ServiceResponse { Success = false, Message = "Connection error" });
+
+            var result = await this._authenticationService.UpdateProfile(new UpdateProfileModel { FullName = "Name" });
+
+            Assert.False(result.Success);
+            Assert.Equal("Connection error", result.Message);
+        }
     }
 }

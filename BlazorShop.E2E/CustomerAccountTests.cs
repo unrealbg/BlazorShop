@@ -114,7 +114,7 @@ public sealed class CustomerAccountTests(E2EApplicationFixture application) : Pa
             await Page.GetByRole(AriaRole.Button, new() { Name = "Update password", Exact = true }).ClickAsync();
             await Expect(Page.Locator(".validation-message").First).ToBeVisibleAsync();
             var password = $"Updated!{Guid.NewGuid():N}aA1";
-            await Page.GetByLabel("Current password", new() { Exact = true }).FillAsync(data.UserPassword);
+            await Page.Locator("#current-password").FillAsync(data.UserPassword);
             await Page.GetByLabel("New password", new() { Exact = true }).FillAsync(password);
             await Page.GetByLabel("Confirm new password", new() { Exact = true }).FillAsync("mismatch");
             await Page.GetByRole(AriaRole.Button, new() { Name = "Update password", Exact = true }).ClickAsync();

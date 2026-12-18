@@ -51,6 +51,7 @@ namespace BlazorShop.Web
             builder.Services.AddSingleton<AuthenticationStateProvider, CustomAuthStateProvider>();
             builder.Services.AddSingleton<IAuthenticationStateNotifier, AuthenticationStateNotifier>();
             builder.Services.AddSingleton<IAuthenticatedClientStateCleaner, AuthenticatedClientStateCleaner>();
+            builder.Services.AddSingleton<EmailChangeConfirmationState>();
             builder.Services.AddBrowserSessionCoordination();
             builder.Services.AddScoped<IAuthenticationSessionBootstrapper, AuthenticationSessionBootstrapper>();
             builder.Services.AddScoped<IAuthenticationSessionEventPublisher, AuthenticationSessionEventPublisher>();
