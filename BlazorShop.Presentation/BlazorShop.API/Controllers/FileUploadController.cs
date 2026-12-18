@@ -1,5 +1,6 @@
 ﻿namespace BlazorShop.API.Controllers
 {
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.API.Validation;
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.Services.Contracts.Demo;
@@ -51,6 +52,7 @@
         /// <returns>A message and the URL of the uploaded file.</returns>
         [HttpPost("image")]
         [Authorize(Roles = "Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Upload)]
         [RequestSizeLimit(MaxFileSizeBytes)]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> UploadFile([FromForm] ImageUploadForm form)

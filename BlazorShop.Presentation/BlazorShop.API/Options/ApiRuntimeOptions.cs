@@ -75,6 +75,30 @@ namespace BlazorShop.API.Options
         public int QueueLimit { get; set; }
 
         public AuthEndpointRateLimitingOptions Auth { get; set; } = new();
+
+        /// <summary>
+        /// Per-user limits for authenticated mutations, keyed by user and demo workspace instead of
+        /// by IP. They share the Enabled switch above.
+        /// </summary>
+        public UserRateLimitingOptions User { get; set; } = new();
+    }
+
+    public sealed class UserRateLimitingOptions
+    {
+        public UserRateLimitPolicyOptions Checkout { get; set; } = new() { PermitLimit = 10, WindowSeconds = 60 };
+
+        public UserRateLimitPolicyOptions Credential { get; set; } = new() { PermitLimit = 5, WindowSeconds = 60 };
+
+        public UserRateLimitPolicyOptions Upload { get; set; } = new() { PermitLimit = 20, WindowSeconds = 60 };
+    }
+
+    public sealed class UserRateLimitPolicyOptions
+    {
+        public int PermitLimit { get; set; }
+
+        public int WindowSeconds { get; set; }
+
+        public bool IsValid() => PermitLimit > 0 && WindowSeconds > 0;
     }
 
     public sealed class AuthEndpointRateLimitingOptions

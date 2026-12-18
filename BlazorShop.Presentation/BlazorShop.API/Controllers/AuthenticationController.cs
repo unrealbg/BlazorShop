@@ -1,6 +1,7 @@
 ﻿namespace BlazorShop.API.Controllers
 {
     using BlazorShop.API.Options;
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.Application.DTOs;
     using System.Security.Claims;
 
@@ -121,6 +122,7 @@
         /// <returns> The result of the change </returns>
         [HttpPost("change-password")]
         [Authorize(Roles = "User, Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Credential)]
         [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<IActionResult> ChangePassword([FromBody] ChangePassword dto)
         {
@@ -208,6 +210,7 @@
         /// <returns> The result of the update </returns>
         [HttpPost("update-profile")]
         [Authorize(Roles = "User, Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Credential)]
         public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfile dto)
         {
             var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;

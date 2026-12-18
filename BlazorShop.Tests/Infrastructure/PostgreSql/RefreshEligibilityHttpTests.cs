@@ -12,6 +12,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using BlazorShop.API.Controllers;
     using BlazorShop.API.Demo;
     using BlazorShop.API.Options;
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.API.SessionObservation;
     using BlazorShop.Application;
     using BlazorShop.Application.DTOs;
@@ -798,7 +799,10 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     options.SignIn.RequireConfirmedAccount = requireAccount;
                     options.SignIn.RequireConfirmedEmail = requireEmail;
                 });
-                builder.Services.Configure<ApiRuntimeOptions>(_ => { });
+                // Isolated from rate limiting, like the AuthApi no-op policy below; the user-keyed
+                // limits have their own tests (UserRateLimitingHttpTests).
+                builder.Services.Configure<ApiRuntimeOptions>(options => options.RateLimiting.Enabled = false);
+                builder.Services.AddUserRateLimiting();
                 builder.Services.AddAuthorization();
                 builder.Services.AddControllers().AddApplicationPart(typeof(AuthenticationController).Assembly);
                 builder.Services.AddRateLimiter(options => options.AddPolicy("AuthApi",

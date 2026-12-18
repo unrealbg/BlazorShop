@@ -2,6 +2,7 @@
 {
     using System.Security.Claims;
 
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Payment;
@@ -35,6 +36,7 @@
         /// <returns>The products in the cart </returns>
         [HttpPost("checkout")]
         [Authorize(Roles = "User")]
+        [UserRateLimit(UserRateLimitPolicies.Checkout)]
         public async Task<IActionResult> Checkout(
             Checkout checkout,
             [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
