@@ -789,6 +789,9 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 if (settings is not null) builder.Configuration.AddInMemoryCollection(settings);
                 builder.Services.AddApplication(builder.Configuration);
                 builder.Services.AddInfrastructure(builder.Configuration);
+                // Background work stays off so HTTP tests are deterministic; the sweeper has its
+                // own tests (CheckoutIdempotencyPostgreSqlTests.Sweeper).
+                builder.Services.Configure<StripeCheckoutSweeperOptions>(options => options.Enabled = false);
                 builder.Services.AddOptions<SessionObservationOptions>()
                     .Bind(builder.Configuration.GetSection(SessionObservationOptions.SectionName));
                 if (interceptor is not null) builder.Services.AddDbContext<AppDbContext>(options => options.AddInterceptors(interceptor));

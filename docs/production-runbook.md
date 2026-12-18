@@ -85,6 +85,10 @@ Stripe__Enabled=false
 Stripe__SecretKey=<secret>
 Stripe__WebhookSecret=<secret>
 Stripe__CheckoutSessionLifetimeMinutes=35
+StripeCheckoutSweeper__Enabled=true
+StripeCheckoutSweeper__PollSeconds=60
+StripeCheckoutSweeper__BatchSize=20
+StripeCheckoutSweeper__GraceMinutes=10
 Commerce__Currency=EUR
 Commerce__MaxQuantityPerLine=20
 Commerce__MaxLinesPerCheckout=50
@@ -286,6 +290,7 @@ Notes:
 - API startup/runtime logs go to console and to `BlazorShop.Presentation/BlazorShop.API/log/log*.txt` by default.
 - Storefront runtime signals for discovery, redirect, and public catalog failures are emitted as structured log event names such as `public.discovery.sitemap_failure`, `public.redirect.invalid_target_blocked`, and `public.product.service_unavailable`.
 - SMTP failures are logged with the exception details and no longer fail silently in confirmation-required auth paths.
+- Abandoned card checkouts are reconciled by the API's Stripe checkout sweeper (`StripeCheckoutSweeper:*`, active only when `Stripe:Enabled=true`). Every `PollSeconds` one API instance (a PostgreSQL advisory lock elects it) asks Stripe for the state of up to `BatchSize` pending card checkouts whose session expired more than `GraceMinutes` ago: a paid session completes the order, a session that expired unpaid cancels it and returns the reserved stock, and anything else leaves the stock reserved and is retried later. A pending card checkout without a recorded Stripe session id is never released automatically: the sweeper logs `Stripe checkout sweeper: {Count} pending card checkouts have no Stripe session id` and those orders need manual review.
 - If storefront handoff routes start returning `503`, check `ClientApp:BaseUrl` on the storefront host first. That is the explicit failure mode when neither standalone config nor service discovery can resolve the authenticated client origin.
 
 ## Deployment Smoke Checks

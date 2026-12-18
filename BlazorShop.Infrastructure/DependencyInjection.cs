@@ -241,6 +241,25 @@
             services.AddScoped<RegistrationConfirmationDispatcher>();
             services.AddHostedService<RegistrationConfirmationWorker>();
 
+            // Abandoned Stripe checkouts: stock is released only after Stripe confirms the
+            // session expired unpaid. The worker does nothing while Stripe:Enabled is false.
+            services.AddOptions<StripeCheckoutSweeperOptions>()
+                .Bind(config.GetSection(StripeCheckoutSweeperOptions.SectionName))
+                .Validate(
+                    options => options.HasValidPollSeconds(),
+                    $"{StripeCheckoutSweeperOptions.SectionName}:PollSeconds must be between 1 and {StripeCheckoutSweeperOptions.MaxPollSeconds}.")
+                .Validate(
+                    options => options.HasValidBatchSize(),
+                    $"{StripeCheckoutSweeperOptions.SectionName}:BatchSize must be between 1 and {StripeCheckoutSweeperOptions.MaxBatchSize}.")
+                .Validate(
+                    options => options.HasValidGraceMinutes(),
+                    $"{StripeCheckoutSweeperOptions.SectionName}:GraceMinutes must be between 0 and {StripeCheckoutSweeperOptions.MaxGraceMinutes}.")
+                .ValidateOnStart();
+            services.AddScoped<IStripeOrderReconciler, StripeOrderReconciler>();
+            services.AddSingleton<StripeCheckoutSweepState>();
+            services.AddScoped<IStripeCheckoutSweeper, StripeCheckoutSweeper>();
+            services.AddHostedService<StripeCheckoutSweeperWorker>();
+
             return services;
         }
 

@@ -30,7 +30,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using Xunit;
 
     [Collection(PostgreSqlCollection.Name)]
-    public sealed class CheckoutIdempotencyPostgreSqlTests
+    public sealed partial class CheckoutIdempotencyPostgreSqlTests
     {
         private readonly PostgreSqlFixture _database;
 
