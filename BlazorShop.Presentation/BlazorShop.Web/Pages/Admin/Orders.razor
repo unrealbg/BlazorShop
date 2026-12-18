@@ -75,6 +75,10 @@
                         <span class="mr-3">Order: <b>@o.OrderStatus</b></span>
                         <span class="mr-3">Payment: <b>@o.PaymentStatus</b></span>
                         <span class="mr-3">Fulfillment: <b>@o.FulfillmentStatus</b></span>
+                        @if (o.RequiresPaymentAttention)
+                        {
+                          <a href="/admin/payment-events" class="mr-3 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900" title="An unresolved Stripe payment discrepancy blocks fulfillment">Payment attention</a>
+                        }
                         <button class="bs-subtle-action-link" @onclick="() => OpenTrackDialog(o)">Edit</button>
                       </div>
                     </div>
@@ -195,6 +199,13 @@
   <Body>
     @if (_detailsOrder is not null)
     {
+      @if (_detailsOrder.RequiresPaymentAttention)
+      {
+        <div role="alert" class="mb-4 rounded border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Stripe reported a payment discrepancy for this order. Fulfillment is blocked until it is resolved in the Stripe Dashboard
+          and recorded under <a class="bs-subtle-action-link" href="/admin/payment-events">Payment events</a>.
+        </div>
+      }
       <div class="grid grid-cols-1 gap-4 text-sm lg:grid-cols-2">
         <section class="bs-panel-soft p-4">
           <div class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Customer</div>

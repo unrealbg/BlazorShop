@@ -122,6 +122,13 @@
             public const string CancelSuffix = "cancel";
         }
 
+        public static class AdminPaymentEvents
+        {
+            public const string Base = "admin/payment-events";
+            public const string Count = "admin/payment-events/count";
+            public const string ResolveSuffix = "resolve";
+        }
+
         public static class File
         {
             public const string Upload = "upload/image";

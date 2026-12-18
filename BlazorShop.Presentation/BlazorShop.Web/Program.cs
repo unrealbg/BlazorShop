@@ -46,6 +46,7 @@ namespace BlazorShop.Web
             builder.Services.AddScoped<IAdminAuditService, AdminAuditService>();
             builder.Services.AddScoped<IAdminInventoryService, AdminInventoryService>();
             builder.Services.AddScoped<IAdminOrderService, AdminOrderService>();
+            builder.Services.AddScoped<IAdminPaymentEventService, AdminPaymentEventService>();
             builder.Services.AddSingleton<IAuthenticationService, AuthenticationService>();
             builder.Services.AddSingleton<AuthenticationStateProvider, CustomAuthStateProvider>();
             builder.Services.AddSingleton<IAuthenticationStateNotifier, AuthenticationStateNotifier>();
