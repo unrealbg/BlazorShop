@@ -162,6 +162,7 @@ namespace BlazorShop.Tests.Presentation.Authentication
         [InlineData("https://example.test/api/authentication/refresh-token")]
         [InlineData("https://example.test/api/authentication/logout/")]
         [InlineData("https://example.test/api/authentication/refresh-token?retry=1")]
+        [InlineData("https://example.test/api/authentication/change-email/confirm")]
         public async Task SendAsync_AuthenticationCredentialEndpoint_NeverRefreshesOrRetries(string url)
         {
             var sessionRefresher = CreateSuccessfulRefresher();

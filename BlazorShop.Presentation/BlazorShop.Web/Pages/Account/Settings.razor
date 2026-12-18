@@ -45,6 +45,37 @@
             </EditForm>
         </section>
 
+        <section class="bs-panel p-6">
+            <div>
+                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Email</p>
+                <h2 class="mt-2 text-2xl font-bold text-slate-950">Change email</h2>
+                <p class="mt-2 text-sm text-slate-600">We send a confirmation link to the new address. Your current email keeps working until you open that link, and every signed-in session ends once it is confirmed.</p>
+            </div>
+
+            <EditForm Model="_emailChangeModel" OnValidSubmit="RequestEmailChangeAsync" class="mt-6 space-y-4">
+                <DataAnnotationsValidator />
+                @if (!string.IsNullOrWhiteSpace(_emailChangeError))
+                {
+                    <div class="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700" role="alert">@_emailChangeError</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_emailChangeNotice))
+                {
+                    <div class="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800" role="status">@_emailChangeNotice</div>
+                }
+                <div>
+                    <label for="new-email" class="mb-1 block text-sm font-medium text-slate-700">New email address</label>
+                    <InputText id="new-email" type="email" autocomplete="email" aria-describedby="new-email-error" class="w-full rounded-xl border border-slate-300 px-4 py-3" @bind-Value="_emailChangeModel.NewEmail" />
+                    <div id="new-email-error"><ValidationMessage For="@(() => _emailChangeModel.NewEmail)" /></div>
+                </div>
+                <div>
+                    <label for="email-change-password" class="mb-1 block text-sm font-medium text-slate-700">Current password</label>
+                    <InputText id="email-change-password" type="password" autocomplete="current-password" aria-describedby="email-change-password-error" class="w-full rounded-xl border border-slate-300 px-4 py-3" @bind-Value="_emailChangeModel.CurrentPassword" />
+                    <div id="email-change-password-error"><ValidationMessage For="@(() => _emailChangeModel.CurrentPassword)" /></div>
+                </div>
+                <button type="submit" class="bs-button bs-button-primary disabled:opacity-60 disabled:cursor-not-allowed" disabled="@IsRequestingEmailChange">@(IsRequestingEmailChange ? "Sending link..." : "Send confirmation link")</button>
+            </EditForm>
+        </section>
+
         <section class="bs-panel-soft p-6">
             <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Quick Actions</p>
             <div class="mt-4 flex flex-col gap-3 text-sm font-semibold">
@@ -59,12 +90,18 @@
 
 @code {
     private readonly AsyncActionGate _changePasswordGate = new();
+    private readonly AsyncActionGate _emailChangeGate = new();
     private PasswordChangeModel _changePasswordModel = new();
+    private EmailChangeRequestModel _emailChangeModel = new();
     private string? _errorMessage;
+    private string? _emailChangeError;
+    private string? _emailChangeNotice;
 
     private string ShopHref => StorefrontNavigationHref.ResolveShopHref(StorefrontUrlResolver);
 
     private bool IsChangingPassword => _changePasswordGate.IsRunning;
+
+    private bool IsRequestingEmailChange => _emailChangeGate.IsRunning;
 
     private async Task ChangePasswordAsync()
     {
@@ -89,6 +126,29 @@
             }
 
             _errorMessage = string.IsNullOrWhiteSpace(response.Message) ? "Unable to change password." : response.Message;
+        });
+    }
+
+    private async Task RequestEmailChangeAsync()
+    {
+        await _emailChangeGate.RunAsync(async () =>
+        {
+            _emailChangeError = null;
+            _emailChangeNotice = null;
+            await InvokeAsync(StateHasChanged);
+
+            var newEmail = _emailChangeModel.NewEmail.Trim();
+            var response = await AuthenticationService.RequestEmailChangeAsync(_emailChangeModel);
+
+            // Never keep the password in memory longer than the request.
+            _emailChangeModel.CurrentPassword = string.Empty;
+            if (response.Success)
+            {
+                _emailChangeNotice = $"We sent a confirmation link to {newEmail}. Your current email stays active until you open that link.";
+                return;
+            }
+
+            _emailChangeError = string.IsNullOrWhiteSpace(response.Message) ? "Unable to request an email change." : response.Message;
         });
     }
 }

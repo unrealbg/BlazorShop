@@ -19,6 +19,7 @@
             Constant.Authentication.ReviveToke,
             Constant.Authentication.Logout,
             Constant.Authentication.RequiredPasswordChange,
+            Constant.Authentication.ConfirmEmailChange,
         ];
 
         private readonly IAuthenticationSessionRefresher _sessionRefresher;

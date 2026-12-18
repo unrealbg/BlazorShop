@@ -22,5 +22,11 @@
         Task<ServiceResponse> ConfirmEmail(string userId, string token);
 
         Task<ServiceResponse> UpdateProfile(UpdateProfileModel model);
+
+        /// <summary>Asks for a confirmation link to be sent to a new sign-in email (signed in).</summary>
+        Task<ServiceResponse> RequestEmailChangeAsync(EmailChangeRequestModel model);
+
+        /// <summary>Confirms a change-email link anonymously; the values travel in the POST body only.</summary>
+        Task<ServiceResponse> ConfirmEmailChangeAsync(EmailChangeConfirmationModel model);
     }
 }

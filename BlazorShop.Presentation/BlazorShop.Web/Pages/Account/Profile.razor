@@ -50,8 +50,9 @@
                     <div id="profile-name-error"><ValidationMessage For="@(() => _updateProfile.FullName)" /></div>
                 </div>
                 <div>
-                    <FloatingTextInput class="w-full rounded-xl border border-slate-300 px-4 py-3" @bind-Value="_updateProfile.Email" Label="Email Address" Type="email" autocomplete="email" aria-describedby="profile-email-error" />
-                    <div id="profile-email-error"><ValidationMessage For="@(() => _updateProfile.Email)" /></div>
+                    <div class="text-sm font-medium text-slate-700">Sign-in email</div>
+                    <p class="mt-1 break-all text-base text-slate-950" data-testid="profile-sign-in-email">@_userEmail</p>
+                    <p class="mt-1 text-sm text-slate-600">To change it, use <a href="/account/settings" class="font-semibold underline">Change email</a> in settings: we confirm the new address first.</p>
                 </div>
                 <div>
                     <label for="profile-phone">Phone (optional)</label>
@@ -86,7 +87,6 @@
         if (emailClaim is not null)
         {
             _userEmail = emailClaim.Value;
-            _updateProfile.Email = _userEmail;
         }
 
         var fullNameClaim = user.Claims.FirstOrDefault(claim => claim.Type == "FullName");
@@ -122,7 +122,6 @@
                     "Profile",
                     NotificationKind.Authentication,
                     link: "/account/profile");
-                _userEmail = _updateProfile.Email;
                 _userName = _updateProfile.FullName;
                 return;
             }

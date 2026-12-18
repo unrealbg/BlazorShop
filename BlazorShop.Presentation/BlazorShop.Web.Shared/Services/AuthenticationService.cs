@@ -258,5 +258,67 @@
                 ? _apiCallHelper.ConnectionError()
                 : await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
         }
+
+        public async Task<ServiceResponse> RequestEmailChangeAsync(EmailChangeRequestModel model)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            var client = await _httpClientHelper.GetPrivateClientAsync();
+            var currentApiCall = new ApiCall
+            {
+                Route = Constant.Authentication.RequestEmailChange,
+                Type = Constant.ApiCallType.Post,
+                Client = client,
+                Id = null!,
+                Model = new { newEmail = model.NewEmail.Trim(), currentPassword = model.CurrentPassword },
+            };
+
+            var result = await _apiCallHelper.ApiCallTypeCall<object>(currentApiCall);
+
+            // 202 Accepted: the link was sent. 400, 409 and 503 carry a message for the user.
+            return result is null || !result.IsSuccessStatusCode
+                ? await ReadFailureAsync(result)
+                : await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
+        }
+
+        public async Task<ServiceResponse> ConfirmEmailChangeAsync(EmailChangeConfirmationModel model)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+
+            // Anonymous (the link may be opened on any device, signed in or not); the credential
+            // travels in the body, never in the route or a query string.
+            var client = _httpClientHelper.GetPublicClient();
+            var currentApiCall = new ApiCall
+            {
+                Route = Constant.Authentication.ConfirmEmailChange,
+                Type = Constant.ApiCallType.Post,
+                Client = client,
+                Id = null!,
+                Model = new { userId = model.UserId, newEmail = model.NewEmail, token = model.Token },
+            };
+
+            var result = await _apiCallHelper.ApiCallTypeCall<object>(currentApiCall);
+
+            return result is null || !result.IsSuccessStatusCode
+                ? await ReadFailureAsync(result)
+                : await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
+        }
+
+        private async Task<ServiceResponse> ReadFailureAsync(HttpResponseMessage? result)
+        {
+            try
+            {
+                var errorResponse = result?.Content is null ? null : await result.Content.ReadFromJsonAsync<ServiceResponse>();
+                if (errorResponse is not null && !string.IsNullOrWhiteSpace(errorResponse.Message))
+                {
+                    return errorResponse with { Success = false };
+                }
+            }
+            catch (Exception)
+            {
+                // Not a JSON message: fall through to the connection error below.
+            }
+
+            return _apiCallHelper.ConnectionError();
+        }
     }
 }
