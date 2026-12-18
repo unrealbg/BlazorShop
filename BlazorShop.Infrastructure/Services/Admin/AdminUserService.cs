@@ -1,5 +1,8 @@
 namespace BlazorShop.Infrastructure.Services.Admin
 {
+    using System.Buffers.Binary;
+    using System.Security.Cryptography;
+    using System.Text;
     using System.Text.Json;
 
     using BlazorShop.Application.DTOs;
@@ -7,6 +10,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Admin.Users;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Services.Contracts.Authentication;
+    using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
@@ -18,6 +22,10 @@ namespace BlazorShop.Infrastructure.Services.Admin
     public class AdminUserService : IAdminUserService
     {
         private const string AdminRoleName = "Admin";
+        private const string LastAdminGuardLockPrefix = "blazorshop:last-admin-guard:";
+
+        /// <summary>Tags the guard's active-admin query in the SQL it sends.</summary>
+        public const string LastAdminGuardQueryTag = "blazorshop:last-admin-guard";
 
         private readonly UserManager<AppUser> _userManager;
         private readonly RoleManager<IdentityRole> _roleManager;
@@ -25,6 +33,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
         private readonly IAdminAuditService _auditService;
         private readonly IAppTokenManager _tokenManager;
         private readonly IAccessTokenValidationCache _accessTokenValidationCache;
+        private readonly IDemoRequestContext? _demoRequestContext;
 
         public AdminUserService(
             UserManager<AppUser> userManager,
@@ -32,7 +41,8 @@ namespace BlazorShop.Infrastructure.Services.Admin
             AppDbContext db,
             IAdminAuditService auditService,
             IAppTokenManager tokenManager,
-            IAccessTokenValidationCache accessTokenValidationCache)
+            IAccessTokenValidationCache accessTokenValidationCache,
+            IDemoRequestContext? demoRequestContext = null)
         {
             _userManager = userManager;
             _roleManager = roleManager;
@@ -40,6 +50,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
             _auditService = auditService;
             _tokenManager = tokenManager;
             _accessTokenValidationCache = accessTokenValidationCache;
+            _demoRequestContext = demoRequestContext;
         }
 
         public async Task<PagedResult<AdminUserListItemDto>> GetUsersAsync(AdminUserQueryDto query)
@@ -130,103 +141,137 @@ namespace BlazorShop.Infrastructure.Services.Admin
         {
             ArgumentNullException.ThrowIfNull(request);
 
-            var user = await FindUserAsync(id);
-            if (user is null)
+            var write = await RunGuardedWriteAsync(async () =>
             {
-                return Failure("User not found.", ServiceResponseType.NotFound);
-            }
-
-            var desiredRoles = await NormalizeRolesAsync(request.Roles);
-            if (!desiredRoles.Success)
-            {
-                return Failure(desiredRoles.Message, ServiceResponseType.ValidationError);
-            }
-
-            var currentRoles = await _userManager.GetRolesAsync(user);
-            var removingAdmin = currentRoles.Contains(AdminRoleName, StringComparer.OrdinalIgnoreCase) &&
-                                !desiredRoles.Roles.Contains(AdminRoleName, StringComparer.OrdinalIgnoreCase);
-
-            if (removingAdmin && string.Equals(user.Id, currentAdminUserId, StringComparison.Ordinal))
-            {
-                return Failure("You cannot remove your own Admin role.", ServiceResponseType.Conflict);
-            }
-
-            if (removingAdmin && await CountAdminsAsync() <= 1)
-            {
-                return Failure("Cannot remove the last Admin role from the system.", ServiceResponseType.Conflict);
-            }
-
-            var rolesToRemove = currentRoles.Except(desiredRoles.Roles, StringComparer.OrdinalIgnoreCase).ToArray();
-            var rolesToAdd = desiredRoles.Roles.Except(currentRoles, StringComparer.OrdinalIgnoreCase).ToArray();
-
-            if (rolesToRemove.Length > 0)
-            {
-                var removeResult = await _userManager.RemoveFromRolesAsync(user, rolesToRemove);
-                if (!removeResult.Succeeded)
+                var user = await FindUserAsync(id);
+                if (user is null)
                 {
-                    return Failure(IdentityErrors(removeResult), ServiceResponseType.Failure);
+                    return GuardedWrite.Refused(Failure("User not found.", ServiceResponseType.NotFound));
                 }
-            }
 
-            if (rolesToAdd.Length > 0)
-            {
-                var addResult = await _userManager.AddToRolesAsync(user, rolesToAdd);
-                if (!addResult.Succeeded)
+                var desiredRoles = await NormalizeRolesAsync(request.Roles);
+                if (!desiredRoles.Success)
                 {
-                    return Failure(IdentityErrors(addResult), ServiceResponseType.Failure);
+                    return GuardedWrite.Refused(Failure(desiredRoles.Message, ServiceResponseType.ValidationError));
                 }
-            }
 
-            if (rolesToRemove.Length > 0 || rolesToAdd.Length > 0)
-            {
+                var currentRoles = await _userManager.GetRolesAsync(user);
+                var removingAdmin = currentRoles.Contains(AdminRoleName, StringComparer.OrdinalIgnoreCase) &&
+                                    !desiredRoles.Roles.Contains(AdminRoleName, StringComparer.OrdinalIgnoreCase);
+
+                if (removingAdmin && string.Equals(user.Id, currentAdminUserId, StringComparison.Ordinal))
+                {
+                    return GuardedWrite.Refused(Failure("You cannot remove your own Admin role.", ServiceResponseType.Conflict));
+                }
+
+                if (removingAdmin && !await HasAnotherActiveAdminAsync(user.Id))
+                {
+                    return GuardedWrite.Refused(Failure("Cannot remove the last Admin role from the system.", ServiceResponseType.Conflict));
+                }
+
+                var rolesToRemove = currentRoles.Except(desiredRoles.Roles, StringComparer.OrdinalIgnoreCase).ToArray();
+                var rolesToAdd = desiredRoles.Roles.Except(currentRoles, StringComparer.OrdinalIgnoreCase).ToArray();
+
+                if (rolesToRemove.Length > 0)
+                {
+                    var removeResult = await _userManager.RemoveFromRolesAsync(user, rolesToRemove);
+                    if (!removeResult.Succeeded)
+                    {
+                        return GuardedWrite.Refused(Failure(IdentityErrors(removeResult), ServiceResponseType.Failure));
+                    }
+                }
+
+                if (rolesToAdd.Length > 0)
+                {
+                    var addResult = await _userManager.AddToRolesAsync(user, rolesToAdd);
+                    if (!addResult.Succeeded)
+                    {
+                        return GuardedWrite.Refused(Failure(IdentityErrors(addResult), ServiceResponseType.Failure));
+                    }
+                }
+
                 // Roles are carried in access JWTs: every session must sign in again to get them.
-                var sessionsEnded = await EndAllSessionsAsync(user);
-                if (!sessionsEnded.Succeeded)
+                var endSessions = rolesToRemove.Length > 0 || rolesToAdd.Length > 0;
+                if (endSessions)
                 {
-                    return Failure(IdentityErrors(sessionsEnded), ServiceResponseType.Failure);
+                    var stampRotated = await _userManager.UpdateSecurityStampAsync(user);
+                    if (!stampRotated.Succeeded)
+                    {
+                        return GuardedWrite.Refused(Failure(IdentityErrors(stampRotated), ServiceResponseType.Failure));
+                    }
                 }
+
+                return new GuardedWrite(user, null, endSessions, new { PreviousRoles = currentRoles, Roles = desiredRoles.Roles });
+            });
+
+            if (write.Failure is not null)
+            {
+                return write.Failure;
             }
 
-            await LogAsync("AdminUser.RolesUpdated", user.Id, $"Roles updated for {DisplayName(user)}.", new { PreviousRoles = currentRoles, Roles = desiredRoles.Roles });
-            return Success(await MapDetailsAsync(user), "User roles updated successfully.");
+            var updated = write.User!;
+            if (write.EndSessions)
+            {
+                await RevokeSessionsAsync(updated.Id);
+            }
+
+            await LogAsync("AdminUser.RolesUpdated", updated.Id, $"Roles updated for {DisplayName(updated)}.", write.AuditMetadata);
+            return Success(await MapDetailsAsync(updated), "User roles updated successfully.");
         }
 
         public async Task<ServiceResponse<AdminUserDetailsDto>> LockAsync(string id, UserLockRequestDto request, string? currentAdminUserId)
         {
             ArgumentNullException.ThrowIfNull(request);
 
-            var user = await FindUserAsync(id);
-            if (user is null)
+            var write = await RunGuardedWriteAsync(async () =>
             {
-                return Failure("User not found.", ServiceResponseType.NotFound);
+                var user = await FindUserAsync(id);
+                if (user is null)
+                {
+                    return GuardedWrite.Refused(Failure("User not found.", ServiceResponseType.NotFound));
+                }
+
+                if (string.Equals(user.Id, currentAdminUserId, StringComparison.Ordinal))
+                {
+                    return GuardedWrite.Refused(Failure("You cannot lock your own account.", ServiceResponseType.Conflict));
+                }
+
+                var lockoutEnd = request.LockoutEnd ?? DateTimeOffset.UtcNow.AddYears(100);
+                if (lockoutEnd <= DateTimeOffset.UtcNow)
+                {
+                    return GuardedWrite.Refused(Failure("Lockout end must be in the future.", ServiceResponseType.ValidationError));
+                }
+
+                if (await IsAdminAsync(user) && !await HasAnotherActiveAdminAsync(user.Id))
+                {
+                    return GuardedWrite.Refused(Failure("Cannot lock the last Admin account.", ServiceResponseType.Conflict));
+                }
+
+                user.LockoutEnabled = true;
+                var result = await _userManager.SetLockoutEndDateAsync(user, lockoutEnd);
+                if (!result.Succeeded)
+                {
+                    return GuardedWrite.Refused(Failure(IdentityErrors(result), ServiceResponseType.Failure));
+                }
+
+                var stampRotated = await _userManager.UpdateSecurityStampAsync(user);
+                if (!stampRotated.Succeeded)
+                {
+                    return GuardedWrite.Refused(Failure(IdentityErrors(stampRotated), ServiceResponseType.Failure));
+                }
+
+                return new GuardedWrite(user, null, true, new { lockoutEnd, request.Reason });
+            });
+
+            if (write.Failure is not null)
+            {
+                return write.Failure;
             }
 
-            if (string.Equals(user.Id, currentAdminUserId, StringComparison.Ordinal))
-            {
-                return Failure("You cannot lock your own account.", ServiceResponseType.Conflict);
-            }
-
-            var lockoutEnd = request.LockoutEnd ?? DateTimeOffset.UtcNow.AddYears(100);
-            if (lockoutEnd <= DateTimeOffset.UtcNow)
-            {
-                return Failure("Lockout end must be in the future.", ServiceResponseType.ValidationError);
-            }
-
-            user.LockoutEnabled = true;
-            var result = await _userManager.SetLockoutEndDateAsync(user, lockoutEnd);
-            if (!result.Succeeded)
-            {
-                return Failure(IdentityErrors(result), ServiceResponseType.Failure);
-            }
-
-            var sessionsEnded = await EndAllSessionsAsync(user);
-            if (!sessionsEnded.Succeeded)
-            {
-                return Failure(IdentityErrors(sessionsEnded), ServiceResponseType.Failure);
-            }
-
-            await LogAsync("AdminUser.Locked", user.Id, $"User {DisplayName(user)} locked.", new { lockoutEnd, request.Reason });
-            return Success(await MapDetailsAsync(user), "User locked successfully.");
+            var locked = write.User!;
+            await RevokeSessionsAsync(locked.Id);
+            await LogAsync("AdminUser.Locked", locked.Id, $"User {DisplayName(locked)} locked.", write.AuditMetadata);
+            return Success(await MapDetailsAsync(locked), "User locked successfully.");
         }
 
         public async Task<ServiceResponse<AdminUserDetailsDto>> UnlockAsync(string id)
@@ -295,40 +340,62 @@ namespace BlazorShop.Infrastructure.Services.Admin
 
         public async Task<ServiceResponse<AdminUserDetailsDto>> DeactivateAsync(string id, string? currentAdminUserId)
         {
-            var user = await FindUserAsync(id);
-            if (user is null)
+            var write = await RunGuardedWriteAsync(async () =>
             {
-                return Failure("User not found.", ServiceResponseType.NotFound);
+                var user = await FindUserAsync(id);
+                if (user is null)
+                {
+                    return GuardedWrite.Refused(Failure("User not found.", ServiceResponseType.NotFound));
+                }
+
+                if (string.Equals(user.Id, currentAdminUserId, StringComparison.Ordinal))
+                {
+                    return GuardedWrite.Refused(Failure("You cannot deactivate your own account.", ServiceResponseType.Conflict));
+                }
+
+                if (await IsAdminAsync(user) && !await HasAnotherActiveAdminAsync(user.Id))
+                {
+                    return GuardedWrite.Refused(Failure("Cannot deactivate the last Admin account.", ServiceResponseType.Conflict));
+                }
+
+                user.LockoutEnabled = true;
+                user.RequirePasswordChange = true;
+                user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100);
+                // Persists the lockout fields together with the rotated stamp in one update.
+                var result = await _userManager.UpdateSecurityStampAsync(user);
+                if (!result.Succeeded)
+                {
+                    return GuardedWrite.Refused(Failure(IdentityErrors(result), ServiceResponseType.Failure));
+                }
+
+                return new GuardedWrite(user, null, true, null);
+            });
+
+            if (write.Failure is not null)
+            {
+                return write.Failure;
             }
 
-            if (string.Equals(user.Id, currentAdminUserId, StringComparison.Ordinal))
-            {
-                return Failure("You cannot deactivate your own account.", ServiceResponseType.Conflict);
-            }
+            var deactivated = write.User!;
+            await RevokeSessionsAsync(deactivated.Id);
+            await LogAsync("AdminUser.Deactivated", deactivated.Id, $"User {DisplayName(deactivated)} deactivated.", null);
+            return Success(await MapDetailsAsync(deactivated), "User deactivated successfully.");
+        }
 
-            var currentRoles = await _userManager.GetRolesAsync(user);
-            if (currentRoles.Contains(AdminRoleName, StringComparer.OrdinalIgnoreCase) && await CountAdminsAsync() <= 1)
-            {
-                return Failure("Cannot deactivate the last Admin account.", ServiceResponseType.Conflict);
-            }
-
-            user.LockoutEnabled = true;
-            user.RequirePasswordChange = true;
-            user.LockoutEnd = DateTimeOffset.UtcNow.AddYears(100);
-            // Persists the lockout fields together with the rotated stamp in one update.
-            var result = await EndAllSessionsAsync(user);
-            if (!result.Succeeded)
-            {
-                return Failure(IdentityErrors(result), ServiceResponseType.Failure);
-            }
-
-            await LogAsync("AdminUser.Deactivated", user.Id, $"User {DisplayName(user)} deactivated.", null);
-            return Success(await MapDetailsAsync(user), "User deactivated successfully.");
+        /// <summary>
+        /// Deterministic advisory-lock key shared by every operation that can take an active admin
+        /// away (demote, lock, deactivate), scoped by demo workspace so demo sessions never contend
+        /// with each other or with the normal store.
+        /// </summary>
+        public static long LastAdminGuardLockKey(string demoScope)
+        {
+            ArgumentNullException.ThrowIfNull(demoScope);
+            var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{LastAdminGuardLockPrefix}{demoScope}"));
+            return BinaryPrimitives.ReadInt64BigEndian(digest);
         }
 
         // The security stamp is the single invalidation version for access JWTs and refresh
-        // tokens: rotate it (persisting any pending changes to the user), revoke every refresh
-        // family, then drop this instance's cached account state so old JWTs fail immediately.
+        // tokens: rotate it (persisting any pending changes to the user), then end the sessions.
         private async Task<IdentityResult> EndAllSessionsAsync(AppUser user)
         {
             var result = await _userManager.UpdateSecurityStampAsync(user);
@@ -337,9 +404,61 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return result;
             }
 
-            await _tokenManager.RevokeUserRefreshTokensAsync(user.Id);
-            _accessTokenValidationCache.Evict(user.Id);
+            await RevokeSessionsAsync(user.Id);
             return result;
+        }
+
+        // Revokes every refresh family and drops this instance's cached account state so old JWTs
+        // fail immediately. Runs only after the stamp rotation has been saved (and committed).
+        private async Task RevokeSessionsAsync(string userId)
+        {
+            await _tokenManager.RevokeUserRefreshTokensAsync(userId);
+            _accessTokenValidationCache.Evict(userId);
+        }
+
+        // The last-admin guard and the write it protects commit as one unit. On PostgreSQL they run
+        // in one transaction under an advisory lock shared by every admin-removing operation of the
+        // workspace, so concurrent demote/lock/deactivate requests check the remaining active admins
+        // one at a time and can never leave the system without one. Refresh-token revocation, cache
+        // eviction and the audit entry run after the commit: RevokeUserRefreshTokensAsync opens its
+        // own execution strategy and transaction, which must not nest inside this one.
+        private async Task<GuardedWrite> RunGuardedWriteAsync(Func<Task<GuardedWrite>> write)
+        {
+            if (!_db.Database.IsNpgsql())
+            {
+                return await write();
+            }
+
+            var lockKey = LastAdminGuardLockKey(CurrentDemoScope());
+            return await _db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                try
+                {
+                    await using var transaction = await _db.Database.BeginTransactionAsync();
+                    await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockKey})");
+                    var result = await write();
+                    if (result.Failure is null)
+                    {
+                        await transaction.CommitAsync();
+                        return result;
+                    }
+
+                    await transaction.RollbackAsync();
+                    _db.ChangeTracker.Clear();
+                    return result;
+                }
+                catch
+                {
+                    // A retried attempt must start from the database, not from this attempt's edits.
+                    _db.ChangeTracker.Clear();
+                    throw;
+                }
+            });
+        }
+
+        private string CurrentDemoScope()
+        {
+            return _demoRequestContext is { IsDemo: true } ? _demoRequestContext.SessionId ?? string.Empty : string.Empty;
         }
 
         private async Task<AppUser?> FindUserAsync(string id)
@@ -347,10 +466,33 @@ namespace BlazorShop.Infrastructure.Services.Admin
             return string.IsNullOrWhiteSpace(id) ? null : await _userManager.FindByIdAsync(id);
         }
 
-        private async Task<int> CountAdminsAsync()
+        private async Task<bool> IsAdminAsync(AppUser user)
         {
-            var admins = await _userManager.GetUsersInRoleAsync(AdminRoleName);
-            return admins.Count;
+            var roles = await _userManager.GetRolesAsync(user);
+            return roles.Contains(AdminRoleName, StringComparer.OrdinalIgnoreCase);
+        }
+
+        // An active admin is one who could still sign in: in the Admin role, not locked out
+        // (Identity's rule: lockout disabled, no end, or an end already passed) and confirmed when
+        // sign-in requires it, as CanRefreshSignInAsync decides. Always read from the database.
+        private async Task<bool> HasAnotherActiveAdminAsync(string excludedUserId)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var signIn = _userManager.Options.SignIn;
+            var requireConfirmedEmail = signIn.RequireConfirmedEmail || signIn.RequireConfirmedAccount;
+            var requireConfirmedPhone = signIn.RequireConfirmedPhoneNumber;
+            var adminRoleName = _userManager.NormalizeName(AdminRoleName);
+            var adminRoleIds = _db.Roles.Where(role => role.NormalizedName == adminRoleName).Select(role => role.Id);
+
+            return await _db.Users
+                .AsNoTracking()
+                .TagWith(LastAdminGuardQueryTag)
+                .Where(user => user.Id != excludedUserId
+                    && _db.UserRoles.Any(userRole => userRole.UserId == user.Id && adminRoleIds.Contains(userRole.RoleId))
+                    && (!user.LockoutEnabled || !user.LockoutEnd.HasValue || user.LockoutEnd.Value < now)
+                    && (!requireConfirmedEmail || user.EmailConfirmed)
+                    && (!requireConfirmedPhone || user.PhoneNumberConfirmed))
+                .AnyAsync();
         }
 
         private async Task<(bool Success, IReadOnlyList<string> Roles, string Message)> NormalizeRolesAsync(IReadOnlyList<string> roles)
@@ -465,6 +607,15 @@ namespace BlazorShop.Infrastructure.Services.Admin
             {
                 ResponseType = responseType,
             };
+        }
+
+        private sealed record GuardedWrite(
+            AppUser? User,
+            ServiceResponse<AdminUserDetailsDto>? Failure,
+            bool EndSessions,
+            object? AuditMetadata)
+        {
+            public static GuardedWrite Refused(ServiceResponse<AdminUserDetailsDto> failure) => new(null, failure, false, null);
         }
     }
 }
