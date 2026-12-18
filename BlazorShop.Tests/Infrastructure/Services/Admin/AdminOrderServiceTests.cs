@@ -5,6 +5,7 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Admin.Orders;
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Admin;
+    using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities;
     using BlazorShop.Domain.Entities.Payment;
@@ -17,7 +18,7 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
 
     using Xunit;
 
-    public class AdminOrderServiceTests
+    public partial class AdminOrderServiceTests
     {
         [Fact]
         public async Task UpdateShippingStatusAsync_RejectsInvalidStatus()
@@ -157,7 +158,12 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
                     ResponseType = ServiceResponseType.Success,
                 });
 
-            return new AdminOrderService(context, tracking.Object, audit.Object);
+            return new AdminOrderService(
+                context,
+                tracking.Object,
+                audit.Object,
+                Mock.Of<IInventoryReservationService>(MockBehavior.Strict),
+                Mock.Of<IStripeOrderReconciler>(MockBehavior.Strict));
         }
 
         private static AppDbContext CreateContext()

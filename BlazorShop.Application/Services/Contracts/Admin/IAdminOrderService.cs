@@ -16,5 +16,11 @@ namespace BlazorShop.Application.Services.Contracts.Admin
         Task<ServiceResponse<GetOrder>> UpdateShippingStatusAsync(Guid id, UpdateShippingStatusRequest request);
 
         Task<ServiceResponse<GetOrder>> UpdateAdminNoteAsync(Guid id, UpdateOrderAdminNoteRequest request);
+
+        /// <summary>
+        /// Cancels an unpaid, unfulfilled card or bank-transfer order and releases its reserved stock.
+        /// Card orders are cancelled only after Stripe confirms the session expired unpaid.
+        /// </summary>
+        Task<ServiceResponse<GetOrder>> CancelOrderAsync(Guid id, CancellationToken cancellationToken = default);
     }
 }

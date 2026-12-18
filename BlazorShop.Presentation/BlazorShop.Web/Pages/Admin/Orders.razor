@@ -241,10 +241,30 @@
         <div class="font-semibold">Total: @_detailsOrder.Currency @_detailsOrder.TotalAmount.ToString("F2")</div>
       </div>
       <div class="mt-4 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">@(!string.IsNullOrWhiteSpace(_detailsOrder.AdminNote) ? _detailsOrder.AdminNote : "No admin note.")</div>
+      @if (CanCancel(_detailsOrder))
+      {
+        <section aria-label="Cancel order" class="mt-4 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          @if (!_confirmCancel)
+          {
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <span>This order is awaiting payment and has not been fulfilled.</span>
+              <button type="button" class="bs-button bs-button-danger disabled:opacity-60" @onclick="() => _confirmCancel = true" disabled="@_isCancelling">Cancel order</button>
+            </div>
+          }
+          else
+          {
+            <p>@GetCancelConfirmation(_detailsOrder)</p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" class="bs-button bs-button-danger disabled:opacity-60 disabled:cursor-not-allowed" @onclick="CancelOrderAsync" disabled="@_isCancelling">@(_isCancelling ? "Cancelling..." : "Confirm cancellation")</button>
+              <button type="button" class="bs-button bs-button-ghost disabled:opacity-60" @onclick="() => _confirmCancel = false" disabled="@_isCancelling">Keep order</button>
+            </div>
+          }
+        </section>
+      }
     }
   </Body>
   <Footer>
-    <button class="bs-button bs-button-ghost" @onclick="() => _showDetailsDialog = false">Close</button>
+    <button class="bs-button bs-button-ghost disabled:opacity-60" @onclick="() => _showDetailsDialog = false" disabled="@_isCancelling">Close</button>
   </Footer>
 </AdminDialog>
 
@@ -262,6 +282,8 @@
   private string? _adminNote;
   private bool _showDetailsDialog;
   private GetOrder? _detailsOrder;
+  private bool _confirmCancel;
+  private bool _isCancelling;
 
   private string _customerQuery = string.Empty;
   private bool _allExpanded = false;
@@ -274,7 +296,9 @@
       await ReloadAsync();
   }
 
-  private async Task ReloadAsync()
+  private Task ReloadAsync() => LoadOrdersAsync(resetExpansion: true);
+
+  private async Task LoadOrdersAsync(bool resetExpansion)
   {
     _isLoading = true;
     _loadError = null;
@@ -293,8 +317,12 @@
 
     _orders = (ordersResult.Data?.Items ?? []).ToList();
 
-    _expanded.Clear();
-    _allExpanded = false;
+    if (resetExpansion)
+    {
+      _expanded.Clear();
+      _allExpanded = false;
+    }
+
     _isLoading = false;
   }
 
@@ -335,7 +363,61 @@
   private void OpenDetailsDialog(GetOrder order)
   {
     _detailsOrder = order;
+    _confirmCancel = false;
     _showDetailsDialog = true;
+  }
+
+  // Mirrors OrderLifecyclePolicy.CanCancel; the API re-checks and is authoritative.
+  private static bool CanCancel(GetOrder order)
+  {
+    return (string.Equals(order.PaymentMethod, "Stripe", StringComparison.Ordinal)
+        || string.Equals(order.PaymentMethod, "BankTransfer", StringComparison.Ordinal))
+      && string.Equals(order.PaymentStatus, "Pending", StringComparison.Ordinal)
+      && string.Equals(order.FulfillmentStatus, "NotStarted", StringComparison.Ordinal)
+      && !string.Equals(order.OrderStatus, "Cancelled", StringComparison.Ordinal)
+      && !string.Equals(order.OrderStatus, "Completed", StringComparison.Ordinal);
+  }
+
+  private static string GetCancelConfirmation(GetOrder order)
+  {
+    return string.Equals(order.PaymentMethod, "Stripe", StringComparison.Ordinal)
+      ? $"Cancel order {order.Reference}? Stripe is checked first and the open card payment session is expired. If Stripe shows the order was paid, it is marked Paid instead. Otherwise the order is cancelled and its reserved stock is released."
+      : $"Cancel order {order.Reference}? The order is cancelled and its reserved stock is released. This cannot be undone.";
+  }
+
+  private async Task CancelOrderAsync()
+  {
+    if (_detailsOrder is null || _isCancelling) return;
+
+    _isCancelling = true;
+    var orderId = _detailsOrder.Id;
+
+    try
+    {
+      var result = await AdminOrderService.CancelOrderAsync(orderId);
+      if (result.Success)
+      {
+        ToastService.ShowToast(Shared.Toast.ToastLevel.Success, string.IsNullOrWhiteSpace(result.Message) ? "Order cancelled." : result.Message, "Orders");
+      }
+      else
+      {
+        ToastService.ShowToast(Shared.Toast.ToastLevel.Error, string.IsNullOrWhiteSpace(result.Message) ? "We couldn't cancel this order. Try again." : result.Message, "Orders");
+      }
+
+      // Refresh on success and on failure: a conflict can mean Stripe marked the order Paid.
+      _confirmCancel = false;
+      var refreshed = await AdminOrderService.GetByIdAsync(orderId);
+      if (refreshed.Success && refreshed.Data is not null)
+      {
+        _detailsOrder = refreshed.Data;
+      }
+
+      await LoadOrdersAsync(resetExpansion: false);
+    }
+    finally
+    {
+      _isCancelling = false;
+    }
   }
 
   private static IReadOnlyList<string> GetAllowedFulfillmentStatuses(GetOrder? order)

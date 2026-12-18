@@ -119,6 +119,7 @@
         public static class AdminOrders
         {
             public const string Base = "admin/orders";
+            public const string CancelSuffix = "cancel";
         }
 
         public static class File

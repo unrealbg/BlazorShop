@@ -15,5 +15,7 @@ namespace BlazorShop.Web.Shared.Services.Contracts
         Task<ServiceResponse<GetOrder>> UpdateShippingStatusAsync(Guid id, UpdateShippingStatusRequest request);
 
         Task<ServiceResponse<GetOrder>> UpdateAdminNoteAsync(Guid id, UpdateOrderAdminNote request);
+
+        Task<ServiceResponse<GetOrder>> CancelOrderAsync(Guid id);
     }
 }

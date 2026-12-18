@@ -54,6 +54,13 @@ namespace BlazorShop.API.Controllers
             return result.Success ? Ok(result) : ToFailureResult(result);
         }
 
+        [HttpPost("{id:guid}/cancel")]
+        public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
+        {
+            var result = await _adminOrderService.CancelOrderAsync(id, cancellationToken);
+            return result.Success ? Ok(result) : ToFailureResult(result);
+        }
+
         private IActionResult ToFailureResult(ServiceResponse<GetOrder> result)
         {
             return result.ResponseType switch

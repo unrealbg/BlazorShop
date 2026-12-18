@@ -7,6 +7,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Admin.Orders;
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Admin;
+    using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities.Payment;
@@ -19,12 +20,21 @@ namespace BlazorShop.Infrastructure.Services.Admin
         private readonly AppDbContext _db;
         private readonly IOrderTrackingService _trackingService;
         private readonly IAdminAuditService _auditService;
+        private readonly IInventoryReservationService _inventoryReservationService;
+        private readonly IStripeOrderReconciler _stripeOrderReconciler;
 
-        public AdminOrderService(AppDbContext db, IOrderTrackingService trackingService, IAdminAuditService auditService)
+        public AdminOrderService(
+            AppDbContext db,
+            IOrderTrackingService trackingService,
+            IAdminAuditService auditService,
+            IInventoryReservationService inventoryReservationService,
+            IStripeOrderReconciler stripeOrderReconciler)
         {
             _db = db;
             _trackingService = trackingService;
             _auditService = auditService;
+            _inventoryReservationService = inventoryReservationService;
+            _stripeOrderReconciler = stripeOrderReconciler;
         }
 
         public async Task<PagedResult<GetOrder>> GetAsync(AdminOrderQueryDto query)
@@ -190,6 +200,159 @@ namespace BlazorShop.Infrastructure.Services.Admin
 
             return Success((await MapOrdersAsync(new[] { order })).Single(), "Order admin note updated successfully.");
         }
+
+        public async Task<ServiceResponse<GetOrder>> CancelOrderAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            if (id == Guid.Empty)
+            {
+                return Failure("Order id is required.", ServiceResponseType.ValidationError);
+            }
+
+            var order = await GetOrderEntityAsync(id);
+            if (order is null)
+            {
+                return Failure("Order not found.", ServiceResponseType.NotFound);
+            }
+
+            // Repeating a cancel is a no-op: no second audit entry and no inventory work.
+            if (OrderLifecyclePolicy.IsCancelled(order))
+            {
+                return await SuccessAsync(order, "Order is already cancelled.");
+            }
+
+            if (!OrderLifecyclePolicy.CanCancel(order, out var reason))
+            {
+                return Failure(reason ?? "This order cannot be cancelled.", ServiceResponseType.Conflict);
+            }
+
+            return order.PaymentMethod == OrderPaymentMethod.BankTransfer
+                ? await CancelBankTransferOrderAsync(order, cancellationToken)
+                : await CancelStripeOrderAsync(order, cancellationToken);
+        }
+
+        private async Task<ServiceResponse<GetOrder>> CancelBankTransferOrderAsync(Order order, CancellationToken cancellationToken)
+        {
+            // One locked transaction sets the order and payment to Cancelled and releases the
+            // reserved stock exactly once (OrderLifecyclePolicy.GetOrderStatusAfterPayment).
+            var transition = await _inventoryReservationService.TransitionOrderAsync(
+                order.Id,
+                OrderPaymentStatus.Cancelled,
+                InventoryReservationStatus.Released,
+                cancellationToken);
+            switch (transition.Outcome)
+            {
+                case InventoryTransitionOutcome.Applied:
+                    var cancelled = await GetOrderEntityAsync(order.Id);
+                    var releasedReservations = await _db.InventoryReservations
+                        .AsNoTracking()
+                        .CountAsync(
+                            reservation => reservation.OrderId == order.Id
+                                && reservation.Status == InventoryReservationStatus.Released,
+                            cancellationToken);
+                    await LogAsync(
+                        "Order.Cancelled",
+                        order.Id,
+                        "Order cancelled by admin; reserved stock released.",
+                        new
+                        {
+                            PaymentMethod = order.PaymentMethod.ToString(),
+                            PreviousPaymentStatus = order.PaymentStatus.ToString(),
+                            NewPaymentStatus = cancelled!.PaymentStatus.ToString(),
+                            Source = "AdminLocal",
+                            ReleasedReservations = releasedReservations,
+                            InventoryNote = transition.ErrorMessage,
+                        });
+                    return await SuccessAsync(cancelled, "Order cancelled and reserved stock released.");
+                case InventoryTransitionOutcome.AlreadyApplied:
+                    return await ResolveConcurrentCancelAsync(order.Id);
+                case InventoryTransitionOutcome.OrderNotFound:
+                    return Failure("Order not found.", ServiceResponseType.NotFound);
+                default:
+                    return Failure(
+                        transition.ErrorMessage ?? "The order's inventory could not be released, so it was not cancelled.",
+                        ServiceResponseType.Conflict);
+            }
+        }
+
+        private async Task<ServiceResponse<GetOrder>> CancelStripeOrderAsync(Order order, CancellationToken cancellationToken)
+        {
+            // Never release card-order stock locally: Stripe must confirm the session expired
+            // unpaid (the reconciler expires an open session and re-reads it first).
+            var reconciliation = await _stripeOrderReconciler.ReconcileAsync(order.Id, cancellationToken);
+            switch (reconciliation.Outcome)
+            {
+                case StripeOrderReconciliationOutcome.ReconciledCancelled:
+                    var cancelled = await GetOrderEntityAsync(order.Id);
+                    await LogAsync(
+                        "Order.Cancelled",
+                        order.Id,
+                        "Order cancelled by admin after Stripe confirmed the payment session expired unpaid; reserved stock released.",
+                        new
+                        {
+                            PaymentMethod = order.PaymentMethod.ToString(),
+                            PreviousPaymentStatus = order.PaymentStatus.ToString(),
+                            NewPaymentStatus = cancelled!.PaymentStatus.ToString(),
+                            Source = "StripeConfirmed",
+                            reconciliation.PaymentTransactionId,
+                        });
+                    return await SuccessAsync(cancelled, "Order cancelled and reserved stock released.");
+                case StripeOrderReconciliationOutcome.ReconciledPaid:
+                    await LogAsync(
+                        "Order.CancelRejectedPaid",
+                        order.Id,
+                        "Admin cancel attempt found the order paid in Stripe; it was marked Paid instead.",
+                        new
+                        {
+                            PaymentMethod = order.PaymentMethod.ToString(),
+                            PreviousPaymentStatus = order.PaymentStatus.ToString(),
+                            NewPaymentStatus = OrderPaymentStatus.Paid.ToString(),
+                            Source = "StripeConfirmed",
+                            reconciliation.PaymentTransactionId,
+                        });
+                    return Failure(
+                        "Stripe confirmed this order was already paid. The order has been marked as Paid and cannot be cancelled.",
+                        ServiceResponseType.Conflict);
+                case StripeOrderReconciliationOutcome.AlreadyTerminal:
+                    return await ResolveConcurrentCancelAsync(order.Id);
+                case StripeOrderReconciliationOutcome.StillOpen:
+                    return StripeNotCancelled("Stripe still reports the card payment session as open.", "Try again later.");
+                case StripeOrderReconciliationOutcome.MissingProviderSession:
+                    return StripeNotCancelled("This card order has no recorded Stripe session, so its payment cannot be checked.", "Review it manually.");
+                case StripeOrderReconciliationOutcome.MissingInitializationSnapshot:
+                    return StripeNotCancelled("The stored Stripe checkout details for this order are missing, so its payment cannot be verified.", "Review it manually.");
+                case StripeOrderReconciliationOutcome.StripeDisabled:
+                    return StripeNotCancelled("Card payments are disabled, so Stripe cannot confirm this order's payment status.", "Enable Stripe or review it manually.");
+                case StripeOrderReconciliationOutcome.NotFound:
+                    return StripeNotCancelled("This card order has no Stripe payment record, so it cannot be cancelled safely.", "Review it manually.");
+                default:
+                    return StripeNotCancelled("Stripe could not confirm the card payment status.", "Try again later.");
+            }
+        }
+
+        /// <summary>
+        /// The order changed under the cancel (a second admin click, a webhook or the sweeper):
+        /// already cancelled is a success without a second audit entry, anything else a conflict.
+        /// </summary>
+        private async Task<ServiceResponse<GetOrder>> ResolveConcurrentCancelAsync(Guid id)
+        {
+            var current = await GetOrderEntityAsync(id);
+            if (current is null)
+            {
+                return Failure("Order not found.", ServiceResponseType.NotFound);
+            }
+
+            return OrderLifecyclePolicy.IsCancelled(current)
+                ? await SuccessAsync(current, "Order is already cancelled.")
+                : Failure(
+                    $"The order can no longer be cancelled. Its payment is {current.PaymentStatus}.",
+                    ServiceResponseType.Conflict);
+        }
+
+        private static ServiceResponse<GetOrder> StripeNotCancelled(string cause, string action) =>
+            Failure($"{cause} The order was not cancelled and its stock remains reserved. {action}", ServiceResponseType.Conflict);
+
+        private async Task<ServiceResponse<GetOrder>> SuccessAsync(Order order, string message) =>
+            Success((await MapOrdersAsync(new[] { order })).Single(), message);
 
         private async Task<Order?> GetOrderEntityAsync(Guid id)
         {
