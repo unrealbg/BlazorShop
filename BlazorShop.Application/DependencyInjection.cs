@@ -66,6 +66,7 @@
             services.AddValidatorsFromAssemblyContaining<CreateUserValidator>();
             services.AddScoped<IValidationService, ValidationService>();
             services.AddScoped<IAuthenticationService, AuthenticationService>();
+            services.AddScoped<IEmailChangeService, EmailChangeService>();
             services.AddScoped<ISessionObservationService, SessionObservationService>();
 
             services.AddScoped<ICheckoutOrchestrator, CheckoutOrchestrator>();

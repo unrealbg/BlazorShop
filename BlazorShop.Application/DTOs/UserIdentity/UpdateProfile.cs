@@ -7,9 +7,12 @@ namespace BlazorShop.Application.DTOs.UserIdentity
         [Required]
         public string FullName { get; set; } = string.Empty;
 
-        [Required]
+        /// <summary>
+        /// Optional and only accepted when it equals the current address: the sign-in email is
+        /// changed through the verified change-email flow, never here.
+        /// </summary>
         [EmailAddress]
-        public string Email { get; set; } = string.Empty;
+        public string? Email { get; set; }
 
         [Phone]
         public string? PhoneNumber { get; set; }

@@ -143,7 +143,7 @@
             return result.Succeeded;
         }
 
-        public async Task<bool> UpdateUserAsync(string userId, string fullName, string email, string? phoneNumber)
+        public async Task<bool> UpdateUserAsync(string userId, string fullName, string? phoneNumber)
         {
             var user = await _userManager.FindByIdAsync(userId);
             if (user is null)
@@ -152,12 +152,33 @@
             }
 
             user.FullName = fullName;
-            user.Email = email;
-            user.UserName = email;
             user.PhoneNumber = phoneNumber;
 
             var result = await _userManager.UpdateAsync(user);
             return result.Succeeded;
+        }
+
+        public async Task<bool> IsEmailInUseAsync(string email, string exceptUserId)
+        {
+            var normalizedEmail = _userManager.NormalizeEmail(email);
+            var normalizedName = _userManager.NormalizeName(email);
+            return await _context.Users.AsNoTracking().AnyAsync(user => user.Id != exceptUserId
+                && (user.NormalizedEmail == normalizedEmail || user.NormalizedUserName == normalizedName));
+        }
+
+        public Task<string> GenerateChangeEmailTokenAsync(AppUser user, string newEmail) =>
+            _userManager.GenerateChangeEmailTokenAsync(user, newEmail);
+
+        public async Task<bool> ChangeEmailAndUserNameAsync(AppUser user, string newEmail, string token)
+        {
+            var changed = await _userManager.ChangeEmailAsync(user, newEmail, token);
+            if (!changed.Succeeded)
+            {
+                return false;
+            }
+
+            var renamed = await _userManager.SetUserNameAsync(user, newEmail);
+            return renamed.Succeeded;
         }
     }
 }

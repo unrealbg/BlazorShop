@@ -38,7 +38,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using Xunit;
 
     [Collection(PostgreSqlCollection.Name)]
-    public sealed class RefreshEligibilityHttpTests(PostgreSqlFixture database)
+    public sealed partial class RefreshEligibilityHttpTests(PostgreSqlFixture database)
     {
         [Theory]
         [InlineData("User")]

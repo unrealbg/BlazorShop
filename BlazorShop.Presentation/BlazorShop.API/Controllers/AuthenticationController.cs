@@ -223,6 +223,57 @@
             return result.Success ? this.Ok(result) : this.BadRequest(result);
         }
 
+        /// <summary>
+        /// Sends a confirmation link to a new sign-in email after the current password is checked.
+        /// The email changes only when the link is confirmed.
+        /// </summary>
+        [HttpPost("change-email/request")]
+        [Authorize(Roles = "User, Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Credential)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> RequestEmailChange(
+            [FromBody] RequestEmailChange request,
+            [FromServices] IEmailChangeService emailChangeService,
+            CancellationToken cancellationToken)
+        {
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId))
+            {
+                return this.Unauthorized();
+            }
+
+            return ToEmailChangeResult(await emailChangeService.RequestAsync(userId, request, cancellationToken));
+        }
+
+        /// <summary>
+        /// Confirms a change-email link. Anonymous (the link may be opened on any device); the
+        /// values arrive in the body, never in the URL. Every session of the account ends.
+        /// </summary>
+        [HttpPost("change-email/confirm")]
+        [AllowAnonymous]
+        [EnableRateLimiting("AuthApi")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> ConfirmEmailChange(
+            [FromBody] ConfirmEmailChange request,
+            [FromServices] IEmailChangeService emailChangeService,
+            CancellationToken cancellationToken)
+        {
+            return ToEmailChangeResult(await emailChangeService.ConfirmAsync(request, GetClientIpAddress(), cancellationToken));
+        }
+
+        private IActionResult ToEmailChangeResult(EmailChangeResult result)
+        {
+            var response = new ServiceResponse(result.Success, result.Message);
+            return result.Outcome switch
+            {
+                EmailChangeOutcome.Requested => this.Accepted(response),
+                EmailChangeOutcome.Changed => this.Ok(response),
+                EmailChangeOutcome.Conflict => this.Conflict(response),
+                EmailChangeOutcome.Unavailable => this.StatusCode(StatusCodes.Status503ServiceUnavailable, response),
+                _ => this.BadRequest(response),
+            };
+        }
+
         private void AppendRefreshTokenCookie(string refreshToken)
         {
             Response.Cookies.Append(GetRefreshTokenCookieName(), refreshToken, CreateRefreshTokenCookieOptions());

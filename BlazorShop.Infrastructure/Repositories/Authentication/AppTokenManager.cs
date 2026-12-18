@@ -358,6 +358,13 @@
             }
         }
 
+        // Same account-first lock and single transaction as a password change, with no presented
+        // credential: every active refresh token ends and nothing is issued.
+        public Task<PasswordChangeSessionResult> ChangeAccountAndRevokeAllSessionsAsync(string userId,
+            Func<Task<bool>> changeAccount, string? ipAddress = null, CancellationToken cancellationToken = default) =>
+            ChangePasswordAndRotateSessionAsync(userId, presentedRefreshToken: null, changeAccount, ipAddress,
+                userAgent: null, cancellationToken);
+
         // Issues the successor of a locked, active token inside the caller's transaction:
         // same family start, the given stamp hash, and an expiry capped by the family bound.
         private async Task<string> RotateLockedTokenAsync(RefreshToken token, string stampHash, string? ipAddress,

@@ -13,6 +13,7 @@ namespace BlazorShop.Tests.Presentation.API
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.DTOs.UserIdentity;
     using AppAuthenticationService = BlazorShop.Application.Services.Contracts.Authentication.IAuthenticationService;
+    using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Domain.Contracts.Payment;
@@ -70,6 +71,26 @@ namespace BlazorShop.Tests.Presentation.API
                     It.IsAny<ChangePassword>(), "user-a", It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
                 Times.Once);
             host.Authentication.Verify(service => service.UpdateProfile("user-a", It.IsAny<UpdateProfile>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task Credential_IsSharedByTheEmailChangeRequest_AndSkipsTheAction()
+        {
+            await using var host = await RateLimitHost.StartAsync();
+
+            using var changePassword = await host.ChangePasswordAsync("user-a");
+            using var requestEmailChange = await host.RequestEmailChangeAsync("user-a");
+            using var rejectedEmailChange = await host.RequestEmailChangeAsync("user-a");
+            using var rejectedProfile = await host.UpdateProfileAsync("user-a");
+
+            Assert.Equal(HttpStatusCode.BadRequest, changePassword.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, requestEmailChange.StatusCode);
+            await AssertTooManyRequestsAsync(rejectedEmailChange);
+            await AssertTooManyRequestsAsync(rejectedProfile);
+            host.EmailChange.Verify(
+                service => service.RequestAsync("user-a", It.IsAny<RequestEmailChange>(), It.IsAny<CancellationToken>()),
+                Times.Once);
+            host.Authentication.Verify(service => service.UpdateProfile(It.IsAny<string>(), It.IsAny<UpdateProfile>()), Times.Never);
         }
 
         [Fact]
@@ -228,17 +249,24 @@ namespace BlazorShop.Tests.Presentation.API
             private readonly WebApplication _app;
             private readonly HttpClient _client;
 
-            private RateLimitHost(WebApplication app, Mock<ICheckoutOrchestrator> orchestrator, Mock<AppAuthenticationService> authentication)
+            private RateLimitHost(
+                WebApplication app,
+                Mock<ICheckoutOrchestrator> orchestrator,
+                Mock<AppAuthenticationService> authentication,
+                Mock<IEmailChangeService> emailChange)
             {
                 _app = app;
                 _client = app.GetTestClient();
                 Orchestrator = orchestrator;
                 Authentication = authentication;
+                EmailChange = emailChange;
             }
 
             public Mock<ICheckoutOrchestrator> Orchestrator { get; }
 
             public Mock<AppAuthenticationService> Authentication { get; }
+
+            public Mock<IEmailChangeService> EmailChange { get; }
 
             public static async Task<RateLimitHost> StartAsync(bool enabled = true)
             {
@@ -265,6 +293,10 @@ namespace BlazorShop.Tests.Presentation.API
                 authentication
                     .Setup(service => service.UpdateProfile(It.IsAny<string>(), It.IsAny<UpdateProfile>()))
                     .ReturnsAsync(new ServiceResponse(false, "Rejected by the test service."));
+                var emailChange = new Mock<IEmailChangeService>();
+                emailChange
+                    .Setup(service => service.RequestAsync(It.IsAny<string>(), It.IsAny<RequestEmailChange>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new EmailChangeResult(EmailChangeOutcome.Invalid, "Rejected by the test service."));
 
                 builder.Services.AddOptions<ApiRuntimeOptions>().Bind(builder.Configuration.GetSection(ApiRuntimeOptions.SectionName));
                 builder.Services.AddUserRateLimiting();
@@ -272,6 +304,7 @@ namespace BlazorShop.Tests.Presentation.API
                 builder.Services.AddSingleton<IDemoRequestContext, HeaderDemoRequestContext>();
                 builder.Services.AddSingleton(orchestrator.Object);
                 builder.Services.AddSingleton(authentication.Object);
+                builder.Services.AddSingleton(emailChange.Object);
                 builder.Services.AddSingleton(Mock.Of<IOrderQueryService>());
                 builder.Services.AddSingleton(Mock.Of<IOrderTrackingService>());
                 builder.Services.AddAuthentication(HeaderAuthenticationHandler.SchemeName)
@@ -284,7 +317,7 @@ namespace BlazorShop.Tests.Presentation.API
                 app.UseAuthorization();
                 app.MapControllers();
                 await app.StartAsync();
-                return new RateLimitHost(app, orchestrator, authentication);
+                return new RateLimitHost(app, orchestrator, authentication, emailChange);
             }
 
             public async Task ExhaustCheckoutAsync(string userId)
@@ -324,6 +357,13 @@ namespace BlazorShop.Tests.Presentation.API
             {
                 var request = Request(HttpMethod.Post, "/api/authentication/update-profile", userId, "User");
                 request.Content = JsonContent.Create(new UpdateProfile { FullName = "Rate Limited", Email = "user@example.com" });
+                return _client.SendAsync(request);
+            }
+
+            public Task<HttpResponseMessage> RequestEmailChangeAsync(string userId)
+            {
+                var request = Request(HttpMethod.Post, "/api/authentication/change-email/request", userId, "User");
+                request.Content = JsonContent.Create(new RequestEmailChange { NewEmail = "new@example.com", CurrentPassword = "Current123!" });
                 return _client.SendAsync(request);
             }
 

@@ -1012,5 +1012,40 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             // Assert
             _emailServiceMock.Verify(e => e.SendEmailAsync(email, "Confirm your email", confirmationLink), Times.Once);
         }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("customer@example.com")]
+        [InlineData(" CUSTOMER@example.com ")]
+        public async Task UpdateProfile_UpdatesNameAndPhone_WhenEmailIsOmittedOrUnchanged(string? email)
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
+                .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
+            _userManagerMock.Setup(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000"))
+                .ReturnsAsync(true);
+
+            var result = await _authenticationService.UpdateProfile(
+                "user-1",
+                new UpdateProfile { FullName = "New Name", Email = email, PhoneNumber = "+359888000000" });
+
+            Assert.True(result.Success, result.Message);
+            _userManagerMock.Verify(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000"), Times.Once);
+        }
+
+        [Fact]
+        public async Task UpdateProfile_RefusesADifferentEmail_WithoutUpdatingAnything()
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
+                .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
+
+            var result = await _authenticationService.UpdateProfile(
+                "user-1",
+                new UpdateProfile { FullName = "New Name", Email = "attacker@example.com" });
+
+            Assert.False(result.Success);
+            Assert.Equal("Use Change email to change your email address.", result.Message);
+            _userManagerMock.Verify(u => u.UpdateUserAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+        }
     }
 }

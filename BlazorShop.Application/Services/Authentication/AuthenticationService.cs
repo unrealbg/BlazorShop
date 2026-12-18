@@ -376,12 +376,25 @@
                 return new ServiceResponse(false, "Invalid user id.");
             }
 
-            if (string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.FullName))
+            if (string.IsNullOrWhiteSpace(dto.FullName))
             {
-                return new ServiceResponse(false, "Full name and email are required.");
+                return new ServiceResponse(false, "Full name is required.");
             }
 
-            var ok = await _userManager.UpdateUserAsync(userId, dto.FullName, dto.Email, dto.PhoneNumber);
+            var user = await _userManager.GetUserByIdAsync(userId);
+            if (user is null)
+            {
+                return new ServiceResponse(false, "Failed to update profile.");
+            }
+
+            // The sign-in email changes only through the verified change-email flow.
+            if (!string.IsNullOrWhiteSpace(dto.Email)
+                && !string.Equals(dto.Email.Trim(), user.Email, StringComparison.OrdinalIgnoreCase))
+            {
+                return new ServiceResponse(false, "Use Change email to change your email address.");
+            }
+
+            var ok = await _userManager.UpdateUserAsync(userId, dto.FullName, dto.PhoneNumber);
             return ok
                 ? new ServiceResponse(true, "Profile updated successfully.")
                 : new ServiceResponse(false, "Failed to update profile.");

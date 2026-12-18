@@ -3,6 +3,7 @@
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Options;
+    using BlazorShop.Application.Services.Authentication;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Services.Contracts.Authentication;
@@ -144,6 +145,9 @@
                 });
 
             services.AddScoped<IAppUserManager, AppUserManager>();
+            // Only the change-email link uses the data-protection token provider (email
+            // confirmation uses the email TOTP provider; there is no password reset flow).
+            services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromHours(2));
             services.AddScoped<IAppTokenManager, AppTokenManager>();
             services.AddScoped<IAppRoleManager, AppRoleManager>();
 
@@ -238,6 +242,9 @@
             // Same MailKit provider, confirmation-only payload-free logging. Other mail
             // functionality keeps its existing IEmailService registration and behavior.
             services.AddKeyedTransient<IEmailService>(RegistrationConfirmationDispatcher.EmailServiceKey,
+                (provider, _) => new EmailService(provider.GetRequiredService<IOptions<EmailSettings>>(), NullLogger<EmailService>.Instance));
+            // Same payload-free sender for change-email links and security notices.
+            services.AddKeyedTransient<IEmailService>(EmailChangeService.EmailServiceKey,
                 (provider, _) => new EmailService(provider.GetRequiredService<IOptions<EmailSettings>>(), NullLogger<EmailService>.Instance));
             services.AddScoped<RegistrationConfirmationDispatcher>();
             services.AddHostedService<RegistrationConfirmationWorker>();
