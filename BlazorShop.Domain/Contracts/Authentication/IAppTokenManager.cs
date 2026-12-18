@@ -14,8 +14,6 @@
 
         Task<RefreshToken?> GetRefreshTokenAsync(string refreshToken);
 
-        Task<bool> ValidateRefreshTokenAsync(string refreshToken);
-
         bool IsRefreshTokenActive(RefreshToken refreshToken);
 
         Task<int> AddRefreshTokenAsync(RefreshToken refreshToken);
@@ -44,10 +42,6 @@
         /// </summary>
         Task<PasswordChangeSessionResult> ChangeAccountAndRevokeAllSessionsAsync(string userId,
             Func<Task<bool>> changeAccount, string? ipAddress = null, CancellationToken cancellationToken = default);
-
-        Task<int> RevokeRefreshTokenAsync(string refreshToken, string? revokedByIp = null, string? replacedByRefreshToken = null);
-
-        Task<int> RevokeRefreshTokenFamilyAsync(string refreshToken, string? revokedByIp = null);
 
         Task<int> RevokeUserRefreshTokensAsync(string userId);
 

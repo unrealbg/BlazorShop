@@ -82,12 +82,6 @@
             return await _context.RefreshTokens.FirstOrDefaultAsync(_ => _.TokenHash == refreshTokenHash);
         }
 
-        public async Task<bool> ValidateRefreshTokenAsync(string refreshToken)
-        {
-            var storedRefreshToken = await GetRefreshTokenAsync(refreshToken);
-            return storedRefreshToken is not null && IsRefreshTokenActive(storedRefreshToken);
-        }
-
         public bool IsRefreshTokenActive(RefreshToken refreshToken)
         {
             return refreshToken.RevokedAtUtc is null && refreshToken.ExpiresAtUtc > DateTime.UtcNow;
@@ -178,68 +172,6 @@
 
             foreach (var token in await activeTokens.ToListAsync()) token.RevokedAtUtc = now;
             return await _context.SaveChangesAsync();
-        }
-
-        public async Task<int> RevokeRefreshTokenAsync(string refreshToken, string? revokedByIp = null, string? replacedByRefreshToken = null)
-        {
-            var storedRefreshToken = await GetRefreshTokenAsync(refreshToken);
-
-            if (storedRefreshToken is null)
-            {
-                return 0;
-            }
-
-            var hasChanges = false;
-
-            if (storedRefreshToken.RevokedAtUtc is null)
-            {
-                storedRefreshToken.RevokedAtUtc = DateTime.UtcNow;
-                storedRefreshToken.RevokedByIp = revokedByIp;
-                hasChanges = true;
-            }
-
-            if (!string.IsNullOrWhiteSpace(replacedByRefreshToken)
-                && string.IsNullOrWhiteSpace(storedRefreshToken.ReplacedByTokenHash))
-            {
-                storedRefreshToken.ReplacedByTokenHash = HashRefreshToken(replacedByRefreshToken);
-                hasChanges = true;
-            }
-
-            return hasChanges ? await _context.SaveChangesAsync() : 0;
-        }
-
-        public async Task<int> RevokeRefreshTokenFamilyAsync(string refreshToken, string? revokedByIp = null)
-        {
-            var storedRefreshToken = await GetRefreshTokenAsync(refreshToken);
-
-            if (storedRefreshToken is null || string.IsNullOrWhiteSpace(storedRefreshToken.ReplacedByTokenHash))
-            {
-                return 0;
-            }
-
-            var revokedCount = 0;
-            var nextTokenHash = storedRefreshToken.ReplacedByTokenHash;
-
-            while (!string.IsNullOrWhiteSpace(nextTokenHash))
-            {
-                var descendantRefreshToken = await _context.RefreshTokens.FirstOrDefaultAsync(_ => _.TokenHash == nextTokenHash);
-
-                if (descendantRefreshToken is null)
-                {
-                    break;
-                }
-
-                if (descendantRefreshToken.RevokedAtUtc is null)
-                {
-                    descendantRefreshToken.RevokedAtUtc = DateTime.UtcNow;
-                    descendantRefreshToken.RevokedByIp = revokedByIp;
-                    revokedCount++;
-                }
-
-                nextTokenHash = descendantRefreshToken.ReplacedByTokenHash;
-            }
-
-            return revokedCount > 0 ? await _context.SaveChangesAsync() : 0;
         }
 
         public Task<RefreshRotationResult?> RotateRefreshTokenAsync(string refreshToken, string? ipAddress = null,

@@ -84,7 +84,6 @@
             public const string Checkout = "cart/checkout";
             public const string Name = "my-cart";
             public const string GetUserOrders = "cart/user/orders";
-            public const string GetAllOrders = "cart/orders";
         }
 
         public static class Administration

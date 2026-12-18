@@ -132,7 +132,85 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
             Assert.Equal(95m, line.LineTotal);
         }
 
+        [Theory]
+        [InlineData("tracking", OrderTrackingTransitionOutcome.Applied, "Order.TrackingUpdated")]
+        [InlineData("shipping-status", OrderTrackingTransitionOutcome.Applied, "Order.FulfillmentStatusUpdated")]
+        [InlineData("tracking", OrderTrackingTransitionOutcome.AlreadyApplied, null)]
+        [InlineData("shipping-status", OrderTrackingTransitionOutcome.AlreadyApplied, null)]
+        public async Task FulfillmentUpdates_AuditOnlyAnAppliedChange(string action, OrderTrackingTransitionOutcome outcome, string? expectedAudit)
+        {
+            await using var context = CreateContext();
+            var order = new Order { Id = Guid.NewGuid(), Reference = "BS-AUDIT", UserId = "user-1" };
+            context.Orders.Add(order);
+            await context.SaveChangesAsync();
+            var audit = CreateAudit();
+            var service = CreateService(context, audit, outcome);
+
+            var result = await RunFulfillmentUpdateAsync(service, action, order.Id);
+
+            Assert.True(result.Success, result.Message);
+            if (expectedAudit is null)
+            {
+                audit.Verify(item => item.LogAsync(It.IsAny<CreateAdminAuditLogDto>()), Times.Never);
+            }
+            else
+            {
+                audit.Verify(item => item.LogAsync(It.Is<CreateAdminAuditLogDto>(entry =>
+                    entry.Action == expectedAudit && entry.EntityType == "Order" && entry.EntityId == order.Id.ToString())), Times.Once);
+            }
+        }
+
+        [Theory]
+        [InlineData("tracking", OrderTrackingTransitionOutcome.NotFound, ServiceResponseType.NotFound)]
+        [InlineData("tracking", OrderTrackingTransitionOutcome.ValidationError, ServiceResponseType.ValidationError)]
+        [InlineData("tracking", OrderTrackingTransitionOutcome.Conflict, ServiceResponseType.Conflict)]
+        [InlineData("shipping-status", OrderTrackingTransitionOutcome.NotFound, ServiceResponseType.NotFound)]
+        [InlineData("shipping-status", OrderTrackingTransitionOutcome.ValidationError, ServiceResponseType.ValidationError)]
+        [InlineData("shipping-status", OrderTrackingTransitionOutcome.Conflict, ServiceResponseType.Conflict)]
+        public async Task FulfillmentUpdates_MapLifecycleFailures_WithoutAudit(
+            string action,
+            OrderTrackingTransitionOutcome outcome,
+            ServiceResponseType expected)
+        {
+            await using var context = CreateContext();
+            var audit = CreateAudit();
+            var service = CreateService(context, audit, outcome);
+
+            var result = await RunFulfillmentUpdateAsync(service, action, Guid.NewGuid());
+
+            Assert.False(result.Success);
+            Assert.Equal(expected, result.ResponseType);
+            audit.Verify(item => item.LogAsync(It.IsAny<CreateAdminAuditLogDto>()), Times.Never);
+        }
+
+        private static Task<ServiceResponse<GetOrder>> RunFulfillmentUpdateAsync(AdminOrderService service, string action, Guid orderId)
+        {
+            return action == "tracking"
+                ? service.UpdateTrackingAsync(orderId, new UpdateTrackingRequest { Carrier = "UPS", TrackingNumber = "1Z123", TrackingUrl = "https://example.com/track" })
+                : service.UpdateShippingStatusAsync(orderId, new UpdateShippingStatusRequest { FulfillmentStatus = "Shipped" });
+        }
+
+        private static Mock<IAdminAuditService> CreateAudit()
+        {
+            var audit = new Mock<IAdminAuditService>();
+            audit.Setup(service => service.LogAsync(It.IsAny<CreateAdminAuditLogDto>()))
+                .ReturnsAsync(new ServiceResponse<AdminAuditLogDto>(true)
+                {
+                    Payload = new AdminAuditLogDto { Id = Guid.NewGuid() },
+                    ResponseType = ServiceResponseType.Success,
+                });
+            return audit;
+        }
+
         private static AdminOrderService CreateService(AppDbContext context)
+        {
+            return CreateService(context, CreateAudit(), OrderTrackingTransitionOutcome.Applied);
+        }
+
+        private static AdminOrderService CreateService(
+            AppDbContext context,
+            Mock<IAdminAuditService> audit,
+            OrderTrackingTransitionOutcome trackingOutcome)
         {
             var tracking = new Mock<IOrderTrackingService>();
             tracking.Setup(service => service.UpdateTrackingDetailsAsync(
@@ -141,22 +219,14 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
                     It.IsAny<string>(),
                     It.IsAny<string>(),
                     It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OrderTrackingTransitionResult(OrderTrackingTransitionOutcome.Applied));
+                .ReturnsAsync(new OrderTrackingTransitionResult(trackingOutcome, "Lifecycle failure"));
             tracking.Setup(service => service.TransitionFulfillmentAsync(
                     It.IsAny<Guid>(),
                     It.IsAny<string>(),
                     It.IsAny<DateTime?>(),
                     It.IsAny<DateTime?>(),
                     It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OrderTrackingTransitionResult(OrderTrackingTransitionOutcome.Applied));
-
-            var audit = new Mock<IAdminAuditService>();
-            audit.Setup(service => service.LogAsync(It.IsAny<CreateAdminAuditLogDto>()))
-                .ReturnsAsync(new ServiceResponse<AdminAuditLogDto>(true)
-                {
-                    Payload = new AdminAuditLogDto { Id = Guid.NewGuid() },
-                    ResponseType = ServiceResponseType.Success,
-                });
+                .ReturnsAsync(new OrderTrackingTransitionResult(trackingOutcome, "Lifecycle failure"));
 
             return new AdminOrderService(
                 context,

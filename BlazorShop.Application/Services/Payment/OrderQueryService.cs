@@ -21,12 +21,6 @@ namespace BlazorShop.Application.Services.Payment
             return await MapWithUsersAsync(list);
         }
 
-        public async Task<IEnumerable<GetOrder>> GetAllAsync()
-        {
-            var list = (await _orders.GetAllAsync()).ToList();
-            return await MapWithUsersAsync(list);
-        }
-
         private Task<IEnumerable<GetOrder>> MapWithUsersAsync(IEnumerable<Order> orders)
         {
             var result = new List<GetOrder>();

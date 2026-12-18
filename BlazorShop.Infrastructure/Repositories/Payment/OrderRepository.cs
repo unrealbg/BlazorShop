@@ -37,11 +37,6 @@ namespace BlazorShop.Infrastructure.Repositories.Payment
             return await _context.Orders.Include(o => o.Lines).Where(o => o.UserId == userId).OrderByDescending(o => o.CreatedOn).ToListAsync();
         }
 
-        public async Task<List<Order>> GetAllAsync()
-        {
-            return await _context.Orders.Include(o => o.Lines).OrderByDescending(o => o.CreatedOn).ToListAsync();
-        }
-
         public async Task<List<Order>> GetByDateRangeAsync(DateTime fromUtc, DateTime toUtc)
         {
             return await _context.Orders

@@ -283,7 +283,7 @@ Notes:
 - `Runtime__ForwardedHeaders__KnownProxies__0` and the Web service `ipv4_address` must stay aligned. If you change one, change the other in the same deployment change.
 - The compose example also sets `Runtime__ForwardedHeaders__ForwardLimit=1`; keep that value unless you intentionally add another trusted proxy hop directly in front of the API.
 - The compose example disables API-level HSTS and HTTPS redirection because the API sits behind the Web proxy. If you expose the API directly over HTTPS instead, re-enable both.
-- PayPal is intentionally disabled in this build until a real provider integration and capture flow are implemented.
+- PayPal is not supported: the payment-method list hides the seeded PayPal row, and the former anonymous `GET /api/payment/paypal/capture` stub was removed. Adding PayPal needs a real provider integration and capture flow.
 
 ## Logging and Failure Visibility
 

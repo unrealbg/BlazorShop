@@ -157,7 +157,6 @@
             services.AddSingleton<IStripeWebhookEventParser, StripeWebhookEventParser>();
             services.AddScoped<IStripePaymentReconciliationService, StripePaymentReconciliationService>();
             services.AddScoped<IStripeWebhookService, StripeWebhookService>();
-            services.AddScoped<IPayPalPaymentService, PayPalPaymentService>();
             services.AddScoped<IOrderRepository, OrderRepository>();
             services.AddScoped<ICheckoutIdempotencyStore, CheckoutIdempotencyStore>();
             services.AddScoped<IPaymentTransactionStore, PaymentTransactionStore>();
