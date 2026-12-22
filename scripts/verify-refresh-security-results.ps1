@@ -11,7 +11,7 @@ $required = @{
     'BankTransferConfigurationHttpTests' = 19
     'PublicCatalogHttpTests' = 9
     'RefreshRotationHttpTests' = 15
-    'RefreshEligibilityHttpTests' = 52
+    'RefreshEligibilityHttpTests' = 56
     'SessionObservationHttpTests' = 18
 }
 foreach ($group in $required.Keys) {

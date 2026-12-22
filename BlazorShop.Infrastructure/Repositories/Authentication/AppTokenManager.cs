@@ -200,6 +200,12 @@
                 }
 
                 var claims = await _userManager.GetUserClaimsAsync(user.Email);
+                if (!claims.Any(claim => claim.Type == ClaimTypes.Role))
+                {
+                    await RevokeLockedChainAsync(token, ipAddress, cancellationToken);
+                    return null;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
                 // A legacy token (no stamp hash) is bound here, on its first rotation.
                 var rawReplacement = await RotateLockedTokenAsync(token, currentStampHash, ipAddress, userAgent, cancellationToken);
