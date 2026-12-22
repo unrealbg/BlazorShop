@@ -657,11 +657,19 @@ verify_baseline_application() {
         "$REHEARSAL_WEB_URL/api/cart/user/orders" --output "$PROTECTED_RESPONSE_PATH"
     assert_equal true "$(jq -r 'map(select(.reference == "REHEARSAL-LEGACY-001")) | length == 1' "$PROTECTED_RESPONSE_PATH")" \
         "$phase protected order history through Web proxy"
-    assert_equal 403 "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL/api/cart/orders")" \
+    # Both baselines list all orders at the legacy cart route. The target removed that route, and
+    # its only all-orders listing is the paged admin route, with the same role requirement.
+    local all_orders_path="/api/cart/orders"
+    if [[ "$phase" == post-upgrade ]]; then
+        assert_equal 404 "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL/api/cart/orders")" \
+            "$phase retired legacy all-orders route is absent"
+        all_orders_path="/api/admin/orders"
+    fi
+    assert_equal 403 "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL$all_orders_path")" \
         "$phase customer cannot read all orders"
     login_user "$ADMIN_EMAIL" "$ADMIN_PASSWORD" "$RUNTIME_DIR/first-user-$phase"
     access_token="$(jq -er '.token' "$RUNTIME_DIR/first-user-$phase.json")"
-    assert_equal "$FIRST_USER_ADMIN_HTTP" "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL/api/cart/orders")" \
+    assert_equal "$FIRST_USER_ADMIN_HTTP" "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL$all_orders_path")" \
         "$phase first user's effective admin access"
 }
 
