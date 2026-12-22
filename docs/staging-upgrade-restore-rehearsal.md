@@ -27,7 +27,7 @@ The rehearsal pins both application sources:
 
 The workflow builds the Linux/amd64 API, Storefront and Web OCI archives once from that SHA. Each scenario verifies the archive and layer checksums, the source revision, the imported image config digest and the running container image ID for all three services. It records the .NET runtimes inside API and Storefront and the NGINX version inside Web. The scan job verifies the same archives and uploads their CycloneDX SBOMs and vulnerability reports. Each image record contains the source SHA, archive SHA-256, OCI manifest digest and config digest.
 
-The historical commit is the merge of PR #97 and is the last application version before the checkout migration series began. Its migration head is `20260424183749_AdminBackOfficeMvp` (5 migrations). The target has 13 migrations with head `20261101131138_AddRegistrationConfirmationOutbox`. It applies these eight migrations to the historical database, in order:
+The historical commit is the merge of PR #97 and is the last application version before the checkout migration series began. Its migration head is `20260424183749_AdminBackOfficeMvp` (5 migrations). The target has 15 migrations with head `20261218075700_AddPaymentEventAttention`. It applies these ten migrations to the historical database, in order:
 
 1. `PreserveCheckoutProductVariants`
 2. `AddOrderLinePurchaseSnapshots`
@@ -37,6 +37,8 @@ The historical commit is the merge of PR #97 and is the last application version
 6. `SeparateOrderPaymentAndFulfillmentStatuses`
 7. `ArchiveLegacyCheckoutOrderItems`
 8. `AddRegistrationConfirmationOutbox`
+9. `AddRefreshTokenFamilyBounds`
+10. `AddPaymentEventAttention`
 
 The clean application checkouts are detached. Changing a reviewed baseline or the expected migration history requires an explicit source change. Historical code, migrations, and the baseline seed remain intact.
 
