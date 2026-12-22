@@ -4,6 +4,7 @@ namespace BlazorShop.Infrastructure.Services
 
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Options;
+    using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Domain.Entities.Payment;
     using BlazorShop.Infrastructure.Data;
@@ -30,6 +31,7 @@ namespace BlazorShop.Infrastructure.Services
         private readonly IPaymentTransactionStore _paymentTransactionStore;
         private readonly IStripePaymentStateTransitionService _transitionService;
         private readonly StripeOptions _stripeOptions;
+        private readonly IDemoRequestContext _demoRequestContext;
         private readonly ILogger<StripeOrderReconciler> _logger;
 
         public StripeOrderReconciler(
@@ -38,6 +40,7 @@ namespace BlazorShop.Infrastructure.Services
             IPaymentTransactionStore paymentTransactionStore,
             IStripePaymentStateTransitionService transitionService,
             IOptions<StripeOptions> stripeOptions,
+            IDemoRequestContext demoRequestContext,
             ILogger<StripeOrderReconciler> logger)
         {
             _contextFactory = contextFactory;
@@ -45,6 +48,7 @@ namespace BlazorShop.Infrastructure.Services
             _paymentTransactionStore = paymentTransactionStore;
             _transitionService = transitionService;
             _stripeOptions = stripeOptions.Value;
+            _demoRequestContext = demoRequestContext;
             _logger = logger;
         }
 
@@ -74,7 +78,8 @@ namespace BlazorShop.Infrastructure.Services
                 return Result(StripeOrderReconciliationOutcome.AlreadyTerminal, paymentTransaction);
             }
 
-            if (!_stripeOptions.Enabled)
+            // A demo workspace treats card payments as disabled, whatever the store configuration.
+            if (!_stripeOptions.Enabled || _demoRequestContext.IsDemo)
             {
                 return Result(
                     StripeOrderReconciliationOutcome.StripeDisabled,

@@ -4,6 +4,7 @@ namespace BlazorShop.Tests.Infrastructure
 
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Infrastructure.Services;
+    using BlazorShop.Tests.TestUtilities;
 
     using Microsoft.Extensions.Logging;
 
@@ -327,6 +328,25 @@ namespace BlazorShop.Tests.Infrastructure
             Assert.Equal(expiresAt, capturedOptions!.ExpiresAt);
         }
 
+        [Fact]
+        public async Task Demo_PayFailsDefinitivelyAndRecoverStaysUnresolved_WithoutCallingStripe()
+        {
+            var sessionService = new Mock<IStripeCheckoutSessionService>(MockBehavior.Strict);
+            var paymentService = CreatePaymentService(sessionService.Object, Mock.Of<ILogger<StripePaymentService>>(), demo: true);
+            var initialization = CreateInitialization(Guid.NewGuid(), Guid.NewGuid());
+
+            var payment = await paymentService.Pay(initialization, "provider-key");
+            var recovery = await paymentService.RecoverAsync(
+                new StripePaymentRecoveryRequest(initialization, "cs_recovery", "pi_recovery"));
+
+            Assert.False(payment.Success);
+            Assert.Equal(PaymentInitializationFailureKind.Definitive, payment.FailureKind);
+            Assert.Null(payment.RedirectUrl);
+            Assert.Contains("demo", payment.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(StripePaymentRecoveryOutcome.Unresolved, recovery.Outcome);
+            sessionService.VerifyNoOtherCalls();
+        }
+
         private static StripeCheckoutInitialization CreateInitialization(
             Guid orderId,
             Guid productId,
@@ -373,10 +393,12 @@ namespace BlazorShop.Tests.Infrastructure
 
         private static StripePaymentService CreatePaymentService(
             IStripeCheckoutSessionService sessionService,
-            ILogger<StripePaymentService> logger)
+            ILogger<StripePaymentService> logger,
+            bool demo = false)
         {
             return new StripePaymentService(
                 sessionService,
+                demo ? FakeDemoRequestContext.Demo : FakeDemoRequestContext.Store,
                 logger);
         }
     }

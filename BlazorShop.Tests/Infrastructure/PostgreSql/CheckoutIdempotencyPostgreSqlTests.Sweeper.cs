@@ -371,6 +371,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 new PaymentTransactionStore(contexts),
                 CreateStripeTransitionService(),
                 stripe,
+                TestUtilities.FakeDemoRequestContext.Store,
                 NullLogger<StripeOrderReconciler>.Instance);
             return new StripeCheckoutSweeper(
                 contexts,

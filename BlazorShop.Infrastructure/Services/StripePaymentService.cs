@@ -1,6 +1,7 @@
 ﻿namespace BlazorShop.Infrastructure.Services
 {
     using BlazorShop.Application.DTOs.Payment;
+    using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Application.Services.Payment;
     using Microsoft.Extensions.Logging;
@@ -10,13 +11,16 @@
     public class StripePaymentService : IPaymentService
     {
         private readonly IStripeCheckoutSessionService _checkoutSessionService;
+        private readonly IDemoRequestContext _demoRequestContext;
         private readonly ILogger<StripePaymentService> _logger;
 
         public StripePaymentService(
             IStripeCheckoutSessionService checkoutSessionService,
+            IDemoRequestContext demoRequestContext,
             ILogger<StripePaymentService> logger)
         {
             _checkoutSessionService = checkoutSessionService;
+            _demoRequestContext = demoRequestContext;
             _logger = logger;
         }
 
@@ -25,6 +29,15 @@
             string providerIdempotencyKey,
             CancellationToken cancellationToken = default)
         {
+            // Definitive: nothing was sent to Stripe, so the checkout can release its reservation.
+            if (_demoRequestContext.IsDemo)
+            {
+                return new PaymentInitializationResult(
+                    false,
+                    ErrorMessage: "Card payments are unavailable in an isolated demo workspace.",
+                    FailureKind: PaymentInitializationFailureKind.Definitive);
+            }
+
             if (!StripeCheckoutInitializationValidator.TryValidateAuthoritativeTotal(
                 initialization,
                 out var validationError))
@@ -154,6 +167,11 @@
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(request);
+            if (_demoRequestContext.IsDemo)
+            {
+                return Unresolved("Stripe is unavailable in an isolated demo workspace.");
+            }
+
             if (!StripeCheckoutInitializationValidator.TryValidateAuthoritativeTotal(
                     request.Initialization,
                     out _)

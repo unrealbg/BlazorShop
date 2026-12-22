@@ -5,6 +5,7 @@ namespace BlazorShop.Application.Services
     using BlazorShop.Application.DTOs.Product;
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts;
+    using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Application.Services.Contracts.Logging;
     using BlazorShop.Domain.Contracts;
 
@@ -19,6 +20,7 @@ namespace BlazorShop.Application.Services
         private readonly IMemoryCache _cache;
         private readonly IAppLogger<ProductRecommendationService> _logger;
         private readonly RecommendationOptions _options;
+        private readonly IDemoRequestContext _demoRequestContext;
 
         private const string CacheKeyPrefix = "ProductRecommendations_";
 
@@ -28,7 +30,8 @@ namespace BlazorShop.Application.Services
             IMapper mapper,
             IMemoryCache cache,
             IAppLogger<ProductRecommendationService> logger,
-            IOptions<RecommendationOptions> options)
+            IOptions<RecommendationOptions> options,
+            IDemoRequestContext demoRequestContext)
         {
             _recommendationRepository = recommendationRepository;
             _productReadRepository = productReadRepository;
@@ -36,6 +39,7 @@ namespace BlazorShop.Application.Services
             _cache = cache;
             _logger = logger;
             _options = options.Value;
+            _demoRequestContext = demoRequestContext;
         }
 
         public async Task<IEnumerable<GetProductRecommendation>> GetRecommendationsForProductAsync(Guid productId)
@@ -50,7 +54,11 @@ namespace BlazorShop.Application.Services
 
                 string cacheKey = $"{CacheKeyPrefix}{productId}";
 
-                if (_cache.TryGetValue(cacheKey, out IEnumerable<GetProductRecommendation>? cachedRecommendations))
+                // The cache is shared by the whole process, so demo catalog edits must neither enter it
+                // nor be hidden by the store's entries.
+                var useCache = !_demoRequestContext.IsDemo;
+
+                if (useCache && _cache.TryGetValue(cacheKey, out IEnumerable<GetProductRecommendation>? cachedRecommendations))
                 {
                     _logger.LogInformation($"Returning cached recommendations for product {productId}");
                     return cachedRecommendations ?? Enumerable.Empty<GetProductRecommendation>();
@@ -86,7 +94,11 @@ namespace BlazorShop.Application.Services
 
                 var recommendations = _mapper.Map<IEnumerable<GetProductRecommendation>>(relatedProducts);
 
-                if (recommendations.Any())
+                if (!recommendations.Any())
+                {
+                    _logger.LogInformation($"No recommendations found for product {productId}");
+                }
+                else if (useCache)
                 {
                     var cacheOptions = new MemoryCacheEntryOptions
                     {
@@ -97,10 +109,6 @@ namespace BlazorShop.Application.Services
 
                     _cache.Set(cacheKey, recommendations, cacheOptions);
                     _logger.LogInformation($"Cached {recommendations.Count()} recommendations for product {productId}");
-                }
-                else
-                {
-                    _logger.LogInformation($"No recommendations found for product {productId}");
                 }
 
                 return recommendations;

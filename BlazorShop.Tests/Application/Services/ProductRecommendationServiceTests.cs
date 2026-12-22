@@ -13,6 +13,7 @@ namespace BlazorShop.Tests.Application.Services
     using BlazorShop.Application.Services.Contracts.Logging;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Entities;
+    using BlazorShop.Tests.TestUtilities;
 
     using Microsoft.Extensions.Caching.Memory;
     using Microsoft.Extensions.Options;
@@ -54,7 +55,39 @@ namespace BlazorShop.Tests.Application.Services
                 _mockMapper.Object,
                 _mockCache.Object,
                 _mockLogger.Object,
-                _options);
+                _options,
+                FakeDemoRequestContext.Store);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task GetRecommendationsForProductAsync_SharesTheProcessCacheOnlyOutsideDemo(bool demo)
+        {
+            var productId = Guid.NewGuid();
+            var related = new List<Product> { new() { Id = Guid.NewGuid(), Name = "Demo edit" } };
+            var fresh = new List<GetProductRecommendation> { new() { Id = related[0].Id, Name = "Demo edit" } };
+            using var cache = new MemoryCache(new MemoryCacheOptions());
+            _mockProductReadRepo.Setup(x => x.GetPublishedProductDetailsByIdAsync(productId)).ReturnsAsync(new Product { Id = productId });
+            _mockRecommendationRepo.Setup(x => x.GetFrequentlyBoughtTogetherAsync(productId, 6)).ReturnsAsync(related);
+            _mockMapper.Setup(x => x.Map<IEnumerable<GetProductRecommendation>>(related)).Returns(fresh);
+            ProductRecommendationService Create(bool isDemo) => new(
+                _mockRecommendationRepo.Object,
+                _mockProductReadRepo.Object,
+                _mockMapper.Object,
+                cache,
+                _mockLogger.Object,
+                _options,
+                isDemo ? FakeDemoRequestContext.Demo : FakeDemoRequestContext.Store);
+
+            Assert.Same(fresh, await Create(demo).GetRecommendationsForProductAsync(productId));
+            Assert.Equal(demo ? 0 : 1, cache.Count);
+
+            var storeEntry = new List<GetProductRecommendation> { new() { Name = "Store entry" } };
+            cache.Set($"ProductRecommendations_{productId}", (IEnumerable<GetProductRecommendation>)storeEntry);
+            var second = await Create(demo).GetRecommendationsForProductAsync(productId);
+
+            Assert.Same(demo ? fresh : storeEntry, second);
         }
 
         [Fact]
@@ -311,7 +344,8 @@ _mockLogger.Verify(x => x.LogInformation(It.Is<string>(s => s.Contains("Cached")
            _mockMapper.Object,
        _mockCache.Object,
             _mockLogger.Object,
-            disabledOptions);
+            disabledOptions,
+            FakeDemoRequestContext.Store);
 
             var productId = Guid.NewGuid();
           var categoryId = Guid.NewGuid();

@@ -8,6 +8,7 @@ namespace BlazorShop.Tests.Infrastructure.Services
     using BlazorShop.Domain.Entities.Payment;
     using BlazorShop.Infrastructure.Data;
     using BlazorShop.Infrastructure.Services;
+    using BlazorShop.Tests.TestUtilities;
 
     using Microsoft.EntityFrameworkCore;
     using Microsoft.Extensions.Logging.Abstractions;
@@ -139,6 +140,17 @@ namespace BlazorShop.Tests.Infrastructure.Services
             AssertStripeNotCalled();
         }
 
+        [Fact]
+        public async Task Demo_WithStripeEnabled_ReturnsStripeDisabled_WithoutCallingStripeOrWriting()
+        {
+            var seed = await SeedAsync();
+
+            var result = await CreateReconciler(demo: true).ReconcileAsync(seed.OrderId);
+
+            Assert.Equal(StripeOrderReconciliationOutcome.StripeDisabled, result.Outcome);
+            AssertStripeNotCalled();
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("  ")]
@@ -252,12 +264,13 @@ namespace BlazorShop.Tests.Infrastructure.Services
             Assert.Equal(StripeOrderReconciliationOutcome.Unresolved, result.Outcome);
         }
 
-        private StripeOrderReconciler CreateReconciler(bool stripeEnabled = true) => new(
+        private StripeOrderReconciler CreateReconciler(bool stripeEnabled = true, bool demo = false) => new(
             _contexts,
             _payment.Object,
             _store.Object,
             _transitions.Object,
             Options.Create(new StripeOptions { Enabled = stripeEnabled }),
+            demo ? FakeDemoRequestContext.Demo : FakeDemoRequestContext.Store,
             NullLogger<StripeOrderReconciler>.Instance);
 
         private void SetupRecovery(StripePaymentRecoveryOutcome outcome) =>

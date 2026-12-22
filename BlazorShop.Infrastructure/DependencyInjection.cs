@@ -241,10 +241,10 @@
             // Same MailKit provider, confirmation-only payload-free logging. Other mail
             // functionality keeps its existing IEmailService registration and behavior.
             services.AddKeyedTransient<IEmailService>(RegistrationConfirmationDispatcher.EmailServiceKey,
-                (provider, _) => new EmailService(provider.GetRequiredService<IOptions<EmailSettings>>(), NullLogger<EmailService>.Instance));
+                (provider, _) => CreatePayloadFreeEmailService(provider));
             // Same payload-free sender for change-email links and security notices.
             services.AddKeyedTransient<IEmailService>(EmailChangeService.EmailServiceKey,
-                (provider, _) => new EmailService(provider.GetRequiredService<IOptions<EmailSettings>>(), NullLogger<EmailService>.Instance));
+                (provider, _) => CreatePayloadFreeEmailService(provider));
             services.AddScoped<RegistrationConfirmationDispatcher>();
             services.AddHostedService<RegistrationConfirmationWorker>();
 
@@ -269,6 +269,12 @@
 
             return services;
         }
+
+        private static EmailService CreatePayloadFreeEmailService(IServiceProvider provider) =>
+            new(
+                provider.GetRequiredService<IOptions<EmailSettings>>(),
+                provider.GetRequiredService<BlazorShop.Application.Services.Contracts.Demo.IDemoRequestContext>(),
+                NullLogger<EmailService>.Instance);
 
         public static IApplicationBuilder UseInfrastructure(this IApplicationBuilder app)
         {
