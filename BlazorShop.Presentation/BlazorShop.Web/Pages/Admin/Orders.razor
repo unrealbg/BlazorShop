@@ -116,12 +116,12 @@
                               <td data-label="Total" class="px-2 py-1">@o.Currency @l.LineTotal.ToString("F2")</td>
                               <td data-label="Tracking" class="px-2 py-1">
                                 <div class="flex items-center gap-2">
-                                  @if (!string.IsNullOrWhiteSpace(o.TrackingUrl))
+                                  @if (SafeHref.ForExternalUrl(o.TrackingUrl) is { } trackingHref)
                                   {
-                                    <Tooltip Text="@o.TrackingUrl">
-                                      <a class="bs-subtle-action-link truncate max-w-[10rem] sm:max-w-none" href="@o.TrackingUrl" target="_blank" rel="noopener">Track</a>
+                                    <Tooltip Text="@trackingHref">
+                                      <a class="bs-subtle-action-link truncate max-w-[10rem] sm:max-w-none" href="@trackingHref" target="_blank" rel="noopener">Track</a>
                                     </Tooltip>
-                                    <button class="bs-subtle-action-link text-xs" @onclick="() => CopyAsync(o.TrackingUrl!)">Copy</button>
+                                    <button class="bs-subtle-action-link text-xs" @onclick="() => CopyAsync(trackingHref)">Copy</button>
                                   }
                                   else if (!string.IsNullOrWhiteSpace(o.TrackingNumber))
                                   {

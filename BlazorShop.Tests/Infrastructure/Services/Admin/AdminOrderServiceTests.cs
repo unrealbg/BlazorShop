@@ -6,6 +6,7 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Services.Contracts.Payment;
+    using BlazorShop.Application.Validations.Orders;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities;
     using BlazorShop.Domain.Entities.Payment;
@@ -30,6 +31,85 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
 
             Assert.False(result.Success);
             Assert.Equal(ServiceResponseType.ValidationError, result.ResponseType);
+        }
+
+        [Theory]
+        [InlineData("1")]
+        [InlineData("OutForDeliveryOutForDeliveryX")]
+        [InlineData("")]
+        public async Task UpdateShippingStatusAsync_RejectsNumericOverlongOrMissingStatus_WithoutCallingTracking(string status)
+        {
+            await using var context = CreateContext();
+            var tracking = new Mock<IOrderTrackingService>(MockBehavior.Strict);
+            var service = CreateService(context, tracking.Object);
+
+            var result = await service.UpdateShippingStatusAsync(Guid.NewGuid(), new UpdateShippingStatusRequest { FulfillmentStatus = status });
+
+            Assert.False(result.Success);
+            Assert.Equal(ServiceResponseType.ValidationError, result.ResponseType);
+            Assert.Equal("Fulfillment status is invalid.", result.Message);
+        }
+
+        [Theory]
+        [InlineData("javascript:alert(1)")]
+        [InlineData("data:text/html,<script>alert(1)</script>")]
+        [InlineData("vbscript:msgbox(1)")]
+        [InlineData("//evil.test")]
+        [InlineData("not a url")]
+        public async Task UpdateTrackingAsync_RejectsUnsafeUrl_WithoutCallingTrackingOrAudit(string url)
+        {
+            await using var context = CreateContext();
+            var tracking = new Mock<IOrderTrackingService>(MockBehavior.Strict);
+            var audit = CreateAudit();
+            var service = CreateService(context, tracking.Object, audit.Object);
+
+            var result = await service.UpdateTrackingAsync(Guid.NewGuid(), new UpdateTrackingRequest { Carrier = "UPS", TrackingNumber = "1Z", TrackingUrl = url });
+
+            Assert.False(result.Success);
+            Assert.Equal(ServiceResponseType.ValidationError, result.ResponseType);
+            Assert.Equal("Tracking URL must be an absolute http or https URL.", result.Message);
+            audit.Verify(item => item.LogAsync(It.IsAny<CreateAdminAuditLogDto>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task UpdateTrackingAsync_PassesTrimmedValuesToTheTrackingService()
+        {
+            await using var context = CreateContext();
+            var order = new Order { Id = Guid.NewGuid(), Reference = "BS-T", UserId = "user-1" };
+            context.Orders.Add(order);
+            await context.SaveChangesAsync();
+            var tracking = new Mock<IOrderTrackingService>(MockBehavior.Strict);
+            tracking.Setup(item => item.UpdateTrackingDetailsAsync(order.Id, "UPS", "1Z", "https://carrier.test/t", It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new OrderTrackingTransitionResult(OrderTrackingTransitionOutcome.Applied));
+            var service = CreateService(context, tracking.Object);
+
+            var result = await service.UpdateTrackingAsync(order.Id, new UpdateTrackingRequest
+            {
+                Carrier = "  UPS ",
+                TrackingNumber = " 1Z ",
+                TrackingUrl = "  https://carrier.test/t  ",
+            });
+
+            Assert.True(result.Success, result.Message);
+            tracking.VerifyAll();
+        }
+
+        [Fact]
+        public async Task UpdateAdminNoteAsync_RejectsNoteOverTheColumnLength_AndTrimsBeforeMeasuring()
+        {
+            await using var context = CreateContext();
+            var order = new Order { Id = Guid.NewGuid(), Reference = "BS-N", UserId = "user-1" };
+            context.Orders.Add(order);
+            await context.SaveChangesAsync();
+            var service = CreateService(context);
+
+            var tooLong = await service.UpdateAdminNoteAsync(order.Id, new UpdateOrderAdminNoteRequest { AdminNote = new string('n', 2001) });
+            var padded = await service.UpdateAdminNoteAsync(order.Id, new UpdateOrderAdminNoteRequest { AdminNote = "  " + new string('n', 2000) + "  " });
+
+            Assert.Equal(ServiceResponseType.ValidationError, tooLong.ResponseType);
+            Assert.Equal("Admin note must be 2,000 characters or fewer.", tooLong.Message);
+            Assert.True(padded.Success, padded.Message);
+            Assert.Equal(2000, (await context.Orders.AsNoTracking().SingleAsync()).AdminNote!.Length);
         }
 
         [Fact]
@@ -233,7 +313,23 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
                 tracking.Object,
                 audit.Object,
                 Mock.Of<IInventoryReservationService>(MockBehavior.Strict),
-                Mock.Of<IStripeOrderReconciler>(MockBehavior.Strict));
+                Mock.Of<IStripeOrderReconciler>(MockBehavior.Strict),
+                new UpdateTrackingRequestValidator(),
+                new UpdateShippingStatusRequestValidator(),
+                new UpdateOrderAdminNoteRequestValidator());
+        }
+
+        private static AdminOrderService CreateService(AppDbContext context, IOrderTrackingService tracking, IAdminAuditService? audit = null)
+        {
+            return new AdminOrderService(
+                context,
+                tracking,
+                audit ?? CreateAudit().Object,
+                Mock.Of<IInventoryReservationService>(MockBehavior.Strict),
+                Mock.Of<IStripeOrderReconciler>(MockBehavior.Strict),
+                new UpdateTrackingRequestValidator(),
+                new UpdateShippingStatusRequestValidator(),
+                new UpdateOrderAdminNoteRequestValidator());
         }
 
         private static AppDbContext CreateContext()

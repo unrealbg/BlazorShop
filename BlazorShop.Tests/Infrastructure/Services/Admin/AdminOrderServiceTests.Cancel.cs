@@ -4,6 +4,7 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Services.Contracts.Payment;
+    using BlazorShop.Application.Validations.Orders;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities.Payment;
     using BlazorShop.Infrastructure.Data;
@@ -296,7 +297,10 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
                     Mock.Of<IOrderTrackingService>(MockBehavior.Strict),
                     audit.Object,
                     Inventory.Object,
-                    Reconciler.Object);
+                    Reconciler.Object,
+                    new UpdateTrackingRequestValidator(),
+                    new UpdateShippingStatusRequestValidator(),
+                    new UpdateOrderAdminNoteRequestValidator());
             }
 
             public Mock<IInventoryReservationService> Inventory { get; } = new(MockBehavior.Strict);

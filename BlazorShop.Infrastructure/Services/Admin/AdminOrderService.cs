@@ -13,6 +13,8 @@ namespace BlazorShop.Infrastructure.Services.Admin
     using BlazorShop.Domain.Entities.Payment;
     using BlazorShop.Infrastructure.Data;
 
+    using FluentValidation;
+
     using Microsoft.EntityFrameworkCore;
 
     public class AdminOrderService : IAdminOrderService
@@ -22,19 +24,28 @@ namespace BlazorShop.Infrastructure.Services.Admin
         private readonly IAdminAuditService _auditService;
         private readonly IInventoryReservationService _inventoryReservationService;
         private readonly IStripeOrderReconciler _stripeOrderReconciler;
+        private readonly IValidator<UpdateTrackingRequest> _trackingValidator;
+        private readonly IValidator<UpdateShippingStatusRequest> _shippingStatusValidator;
+        private readonly IValidator<UpdateOrderAdminNoteRequest> _adminNoteValidator;
 
         public AdminOrderService(
             AppDbContext db,
             IOrderTrackingService trackingService,
             IAdminAuditService auditService,
             IInventoryReservationService inventoryReservationService,
-            IStripeOrderReconciler stripeOrderReconciler)
+            IStripeOrderReconciler stripeOrderReconciler,
+            IValidator<UpdateTrackingRequest> trackingValidator,
+            IValidator<UpdateShippingStatusRequest> shippingStatusValidator,
+            IValidator<UpdateOrderAdminNoteRequest> adminNoteValidator)
         {
             _db = db;
             _trackingService = trackingService;
             _auditService = auditService;
             _inventoryReservationService = inventoryReservationService;
             _stripeOrderReconciler = stripeOrderReconciler;
+            _trackingValidator = trackingValidator;
+            _shippingStatusValidator = shippingStatusValidator;
+            _adminNoteValidator = adminNoteValidator;
         }
 
         public async Task<PagedResult<GetOrder>> GetAsync(AdminOrderQueryDto query)
@@ -120,11 +131,24 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure("Order id is required.", ServiceResponseType.ValidationError);
             }
 
+            var validationError = await ValidateAsync(_trackingValidator, request);
+            if (validationError is not null)
+            {
+                return validationError;
+            }
+
+            request = new UpdateTrackingRequest
+            {
+                Carrier = request.Carrier?.Trim() ?? string.Empty,
+                TrackingNumber = request.TrackingNumber?.Trim() ?? string.Empty,
+                TrackingUrl = request.TrackingUrl?.Trim() ?? string.Empty,
+            };
+
             var updated = await _trackingService.UpdateTrackingDetailsAsync(
                 id,
-                request.Carrier?.Trim() ?? string.Empty,
-                request.TrackingNumber?.Trim() ?? string.Empty,
-                request.TrackingUrl?.Trim() ?? string.Empty);
+                request.Carrier,
+                request.TrackingNumber,
+                request.TrackingUrl);
 
             if (!updated.Success)
             {
@@ -148,8 +172,13 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure("Order id is required.", ServiceResponseType.ValidationError);
             }
 
-            if (string.IsNullOrWhiteSpace(request.FulfillmentStatus)
-                || !Enum.TryParse<FulfillmentStatus>(request.FulfillmentStatus, true, out var fulfillmentStatus)
+            var validationError = await ValidateAsync(_shippingStatusValidator, request);
+            if (validationError is not null)
+            {
+                return validationError;
+            }
+
+            if (!Enum.TryParse<FulfillmentStatus>(request.FulfillmentStatus.Trim(), true, out var fulfillmentStatus)
                 || !Enum.IsDefined(fulfillmentStatus))
             {
                 return Failure("Fulfillment status is invalid.", ServiceResponseType.ValidationError);
@@ -183,9 +212,10 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure("Order id is required.", ServiceResponseType.ValidationError);
             }
 
-            if (request.AdminNote?.Length > 2000)
+            var validationError = await ValidateAsync(_adminNoteValidator, request);
+            if (validationError is not null)
             {
-                return Failure("Admin note must be 2,000 characters or fewer.", ServiceResponseType.ValidationError);
+                return validationError;
             }
 
             var order = await _db.Orders.Include(item => item.Lines).FirstOrDefaultAsync(item => item.Id == id);
@@ -457,6 +487,14 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 Payload = payload,
                 ResponseType = ServiceResponseType.Success,
             };
+        }
+
+        private static async Task<ServiceResponse<GetOrder>?> ValidateAsync<TRequest>(IValidator<TRequest> validator, TRequest request)
+        {
+            var result = await validator.ValidateAsync(request);
+            return result.IsValid
+                ? null
+                : Failure(string.Join("; ", result.Errors.Select(error => error.ErrorMessage).Distinct()), ServiceResponseType.ValidationError);
         }
 
         private static ServiceResponse<GetOrder> Failure(string message, ServiceResponseType responseType)

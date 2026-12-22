@@ -286,6 +286,97 @@ namespace BlazorShop.Tests.Infrastructure.Services
             Assert.Equal(OrderTrackingTransitionOutcome.Applied, result.Outcome);
         }
 
+        [Theory]
+        [InlineData("https://carrier.test/track?id=1Z&lang=en")]
+        [InlineData("http://carrier.test/track/1Z")]
+        public async Task UpdateTrackingDetailsAsync_StoresHttpAndHttpsUrls_AndEncodesTheEmail(string url)
+        {
+            await using var context = CreateContext();
+            var order = PaidStripeOrder();
+            order.CustomerEmailSnapshot = "customer@example.test";
+            context.Add(order);
+            await context.SaveChangesAsync();
+            var email = new Mock<IEmailService>();
+            string? body = null;
+            email.Setup(item => item.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Callback<string, string, string>((_, _, sent) => body = sent)
+                .Returns(Task.CompletedTask);
+            var service = new OrderTrackingService(context, email.Object);
+
+            var result = await service.UpdateTrackingDetailsAsync(order.Id, "<b>UPS</b>", "1Z\"><script>", url);
+
+            Assert.Equal(OrderTrackingTransitionOutcome.Applied, result.Outcome);
+            Assert.Equal(url, (await context.Orders.AsNoTracking().SingleAsync()).TrackingUrl);
+            Assert.NotNull(body);
+            Assert.Contains("&lt;b&gt;UPS&lt;/b&gt;", body, StringComparison.Ordinal);
+            Assert.Contains("1Z&quot;&gt;&lt;script&gt;", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("<script>", body, StringComparison.Ordinal);
+            Assert.Contains($"href=\"{System.Net.WebUtility.HtmlEncode(url)}\"", body, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData("javascript:alert(1)")]
+        [InlineData("data:text/html,<script>alert(1)</script>")]
+        [InlineData("vbscript:msgbox(1)")]
+        [InlineData("//evil.test/track")]
+        [InlineData("not a url")]
+        [InlineData("https://")]
+        public async Task UpdateTrackingDetailsAsync_RejectsUnsafeUrls_WithoutSavingOrEmailing(string url)
+        {
+            await using var context = CreateContext();
+            var order = PaidStripeOrder();
+            order.CustomerEmailSnapshot = "customer@example.test";
+            context.Add(order);
+            await context.SaveChangesAsync();
+            var email = new Mock<IEmailService>();
+            var service = new OrderTrackingService(context, email.Object);
+
+            var result = await service.UpdateTrackingDetailsAsync(order.Id, "UPS", "1Z", url);
+
+            Assert.Equal(OrderTrackingTransitionOutcome.ValidationError, result.Outcome);
+            Assert.Equal("Tracking URL must be an absolute http or https URL.", result.ErrorMessage);
+            var stored = await context.Orders.AsNoTracking().SingleAsync();
+            Assert.Null(stored.TrackingUrl);
+            Assert.Null(stored.ShippingCarrier);
+            Assert.Null(stored.LastTrackingUpdate);
+            email.Verify(item => item.SendEmailAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task UpdateTrackingDetailsAsync_RejectsOverlongUrlCarrierAndTrackingNumber()
+        {
+            await using var context = CreateContext();
+            var order = PaidStripeOrder();
+            context.Add(order);
+            await context.SaveChangesAsync();
+            var service = new OrderTrackingService(context, Mock.Of<IEmailService>());
+
+            var longUrl = await service.UpdateTrackingDetailsAsync(order.Id, "UPS", "1Z", "https://carrier.test/" + new string('a', 2048));
+            var longCarrier = await service.UpdateTrackingDetailsAsync(order.Id, new string('c', 129), "1Z", "https://carrier.test/t");
+            var longNumber = await service.UpdateTrackingDetailsAsync(order.Id, "UPS", new string('n', 129), "https://carrier.test/t");
+
+            Assert.Equal(OrderTrackingTransitionOutcome.ValidationError, longUrl.Outcome);
+            Assert.Equal(OrderTrackingTransitionOutcome.ValidationError, longCarrier.Outcome);
+            Assert.Equal(OrderTrackingTransitionOutcome.ValidationError, longNumber.Outcome);
+            Assert.Null((await context.Orders.AsNoTracking().SingleAsync()).LastTrackingUpdate);
+        }
+
+        [Fact]
+        public async Task UpdateTrackingDetailsAsync_AllowsClearingTheUrl()
+        {
+            await using var context = CreateContext();
+            var order = PaidStripeOrder();
+            order.TrackingUrl = "https://carrier.test/old";
+            context.Add(order);
+            await context.SaveChangesAsync();
+            var service = new OrderTrackingService(context, Mock.Of<IEmailService>());
+
+            var result = await service.UpdateTrackingDetailsAsync(order.Id, "UPS", "1Z", string.Empty);
+
+            Assert.Equal(OrderTrackingTransitionOutcome.Applied, result.Outcome);
+            Assert.Equal(string.Empty, (await context.Orders.AsNoTracking().SingleAsync()).TrackingUrl);
+        }
+
         private static Order PaidStripeOrder() => new()
         {
             Id = Guid.NewGuid(),

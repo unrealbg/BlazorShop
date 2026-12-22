@@ -257,9 +257,9 @@
                   <td data-label="Fulfillment" class="px-3 py-2">@o.FulfillmentStatus</td>
                   <td data-label="Total" class="px-3 py-2">@o.Currency @o.TotalAmount.ToString("F2")</td>
                   <td data-label="Tracking" class="px-3 py-2">
-                    @if (!string.IsNullOrWhiteSpace(o.TrackingUrl))
+                    @if (SafeHref.ForExternalUrl(o.TrackingUrl) is { } trackingHref)
                     {
-                      <a class="text-blue-700 hover:underline" href="@o.TrackingUrl" target="_blank" rel="noopener">Track</a>
+                      <a class="text-blue-700 hover:underline" href="@trackingHref" target="_blank" rel="noopener">Track</a>
                     }
                     else if (!string.IsNullOrWhiteSpace(o.TrackingNumber))
                     {
