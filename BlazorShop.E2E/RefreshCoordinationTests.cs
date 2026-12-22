@@ -235,10 +235,10 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             await NavigateAsync(Page, "/account/orders");
             await committed.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await NavigateAsync(other, "/authentication/logout");
-            await other.WaitForFunctionAsync("JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'signed-out'");
+            await other.WaitForFunctionAsync("() => JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'signed-out'");
             release.TrySetResult();
             await Expect(other).ToHaveURLAsync(new Regex("/authentication/login/account$"));
-            await Page.WaitForFunctionAsync("sessionStorage.getItem('token') === null");
+            await Page.WaitForFunctionAsync("() => sessionStorage.getItem('token') === null");
             await Page.UnrouteAsync(RefreshPath);
             var refreshes = 0;
             await Context.RouteAsync(RefreshPath, async route => { Interlocked.Increment(ref refreshes); await route.ContinueAsync(); });
@@ -280,7 +280,7 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             await reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await FillLoginAsync(other, secondUser);
             await other.GetByRole(AriaRole.Button, new() { Name = "Login", Exact = true }).ClickAsync();
-            await other.WaitForFunctionAsync("JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'authenticating'");
+            await other.WaitForFunctionAsync("() => JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'authenticating'");
             release.TrySetResult();
             await Expect(other).ToHaveURLAsync(new Regex("/account$"));
             await Page.WaitForFunctionAsync("email => { try { const token=sessionStorage.getItem('token'); return !!token && Object.values(JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))).includes(email); } catch { return false; } }", secondUser.UserEmail);
@@ -312,7 +312,7 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             await ForceOrders401Async(Page);
             await NavigateAsync(Page, "/account/orders");
             await lost.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            await Page.WaitForFunctionAsync("JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'signed-out'");
+            await Page.WaitForFunctionAsync("() => JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'signed-out'");
             await Page.ReloadAsync();
             await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Exact = true })).ToBeVisibleAsync();
             Assert.Equal(1, refreshes);
@@ -343,7 +343,7 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             await ForceOrders401Async(Page);
             await NavigateAsync(Page, "/account/orders");
             await committed.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            await other.WaitForFunctionAsync("JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).pending === true");
+            await other.WaitForFunctionAsync("() => JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).pending === true");
             await Page.CloseAsync();
             release.TrySetResult();
             var attempted = 0;
@@ -383,7 +383,7 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             }));
             await ForceOrders401Async(Page);
             await NavigateAsync(Page, "/account/orders");
-            await Page.WaitForFunctionAsync("JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'signed-out'");
+            await Page.WaitForFunctionAsync("() => JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'signed-out'");
             Assert.Equal(0, repeated);
             Assert.True(await Page.EvaluateAsync<bool>("sessionStorage.getItem('token') === null"));
         }
