@@ -1,6 +1,29 @@
 # Establishing the deployed VPS version (R09, read-only)
 
-R09 is **PARTIALLY VERIFIED**: the historical upgrade/restore rehearsal passes, while the VPS-specific rehearsal is **BLOCKED** because nobody has established which BlazorShop version the VPS actually runs. This page is the next step. It only reads; it changes nothing on the VPS.
+R09 is **PARTIALLY VERIFIED**. The deployed version is no longer unknown: on 2026-12-23 the owner confirmed `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`) as the production baseline, from evidence collected with the procedure below. Production release and deployment remain **NO-GO** until the [remaining gates](r09-production-recovery-qualification.md#remaining-gates) pass. The procedure only reads; it changes nothing on the VPS.
+
+## Confirmed production baseline (2026-12-23)
+
+| Item | Result |
+|---|---|
+| Baseline | `f40b8703c84bc565eac7ea569ee0bbe09040817e`, the same Git tree as its merge commit `91f6fa2` |
+| Migrations | exactly the five migrations of that commit, head `20260424183749_AdminBackOfficeMvp` |
+| Configuration files | the API, Storefront and Web nginx files match that commit after LF to CRLF expansion, so the build context used CRLF line endings |
+| Matcher result | four candidates on the first-parent history of `master`: `91f6fa2`, `b73ae97`, `d7a5254` and `df8a5e1` |
+| Why this one | `b73ae97` and `d7a5254` differ from it only in documentation. `df8a5e1` changes API code, and all three were committed about two weeks after the running images were built |
+
+This is an owner decision based on consistent evidence. It does not prove the provenance of the running binaries. The raw evidence contains deployment details and stays outside the repository.
+
+### API image caveat
+
+The running Storefront and Web images were built shortly after `f40b870` was committed. The running API image was built about 22 minutes earlier, and about 6 minutes before its parent `94fa210` was committed. It therefore cannot come from a clean checkout of either commit. It is consistent with the preceding commit `5c4f55d`, or with a working tree that already held some of the later changes; the evidence cannot tell these apart.
+
+Between `5c4f55d` and `f40b870` the tracked API build inputs differ in two lines:
+
+- `BlazorShop.Application/DependencyInjection.cs` adds the `IMetricsService` registration;
+- `CartController` returns an empty list instead of `404` from the all-orders endpoint when there are no orders.
+
+There is no migration or schema difference, so the caveat does not change the upgrade baseline. It does change the rollback procedure: **a production rollback must restore the exact API image that is running now, from a verified archive of that image. An API image rebuilt from `f40b870` is not an equivalent replacement.** See the [rollback image requirement](r09-production-recovery-qualification.md#rollback-image-requirement).
 
 ## Why a checkout SHA is not enough
 
@@ -76,13 +99,17 @@ Run it in a full clone; shallow clones are refused. The matcher behaves as follo
 
 ## Step 3: decide and record the baseline (owner)
 
-From the candidates, the image times and the checkout state, the owner confirms one baseline commit and records the evidence. Only then:
+From the candidates, the image times and the checkout state, the owner confirms one baseline commit and records the evidence.
 
-1. add `rehearsal/baselines/vps.env` with that commit, its migration count and head, and a fixture name;
+This step is complete for the current deployment: see [Confirmed production baseline](#confirmed-production-baseline-2026-12-23). The existing [`candidate-f40b870`](../rehearsal/baselines/candidate-f40b870.env) profile already pins that commit, its five migrations and the matching `historical-5` fixture, so no separate `vps.env` profile is needed.
+
+If the deployment changes, collect new evidence and repeat the decision. For a baseline that no reviewed profile covers:
+
+1. add a profile in `rehearsal/baselines/` with that commit, its migration count and head, and a fixture name;
 2. add a seed and assertions that match that schema (the historical `historical-5` fixture covers only the 5-migration schema);
 3. run the hosted rehearsal with that profile and keep its artifact.
 
-No guessed baseline is added in the meantime. RPO/RTO for the VPS must come from the real data volume and procedure (the evidence reports database size and file counts), not from the synthetic rehearsal durations.
+Do not add a guessed baseline. RPO/RTO for the VPS must come from the real data volume and procedure (the evidence reports database size and file counts), not from the synthetic rehearsal durations.
 
 ## Tests
 

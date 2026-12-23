@@ -4,19 +4,20 @@ This repository contains an isolated GitHub-hosted rehearsal for upgrading a rep
 
 ## Scenarios and R09 status
 
-**R09 remains PARTIALLY VERIFIED. RELEASE / DEPLOYMENT remains NO-GO pending production sign-off.**
+**R09 remains PARTIALLY VERIFIED. RELEASE / DEPLOYMENT remains NO-GO until the [remaining gates](r09-production-recovery-qualification.md#remaining-gates) pass and the owner approves it separately.**
 
 | Scenario | Status | Evidence |
 |---|---|---|
 | **Historical upgrade/restore** (`historical` profile `df8a5e1` → `527ee48`) | **PASS** | Hosted run [42103476333](https://github.com/unrealbg/BlazorShop/actions/runs/42103476333) on PR #147 head `80f63b3`: 72/72 assertions, browser test 1/1, database, schema, uploads and Data Protection restore verified. |
 | **Reconstructed candidate** (`candidate-f40b870` profile `f40b870` → `527ee48`) | **PASS** | [Hosted run 42467399535](https://github.com/unrealbg/BlazorShop/actions/runs/42467399535) recorded 148 assertions and 2 Playwright tests in each profile, and 139 PostgreSQL 16 regressions on that earlier target. |
-| **VPS-specific upgrade/restore** (the version actually deployed → current target) | **BLOCKED** | The deployed baseline is unknown. It waits for read-only evidence from the VPS: see [Establishing the deployed VPS version](r09-vps-version-evidence.md). |
+| **Confirmed production baseline, synthetic data** (`candidate-f40b870` profile `f40b870` → `f139297`) | **PASS** | [Hosted run 51290159376](https://github.com/unrealbg/BlazorShop/actions/runs/51290159376) on PR #156: 202 assertions and 2 Playwright tests in each profile, and 230 PostgreSQL 16 regressions. PR #156 was merged as `32d3cc8` with an identical tree. |
+| **Production-data upgrade/restore** (a real production backup → current target) | **NOT RUN** | The baseline is [confirmed as `f40b870`](r09-vps-version-evidence.md#confirmed-production-baseline-2026-12-23), so this scenario is no longer blocked by an unknown version. The [remaining gates](r09-production-recovery-qualification.md#remaining-gates) are still open. |
 
 PR #147 was merged as `f9025f7` with a tree identical to the verified head `80f63b3`. In its post-merge `ci` run [42106323751](https://github.com/unrealbg/BlazorShop/actions/runs/42106323751), attempt 1 was cancelled when `browser-e2e` hit its 45-minute limit. That happened during the Ubuntu dependency installation for Firefox and WebKit (`playwright install --with-deps`), whose apt downloads from the runner's Ubuntu mirror stalled. Both Chromium runs had already passed 40/40. The owner approved a single rerun of that job only: attempt 2 passed with Chromium 40/40 twice and Firefox/WebKit 11/11 twice, and the install step took 26 seconds. `build-test`, `postgres16-archive` and Code Analysis were not rerun.
 
 The historical baseline is synthetic, representative evidence for the documented upgrade path. It is **not** a claim about the version that runs on any VPS.
 
-The results above apply to the earlier target `527ee48`. For the ASP.NET Core security remediation, use the results from the exact target commit and OCI digests recorded in its hosted run.
+The first two results apply to the earlier target `527ee48`. For the ASP.NET Core security remediation, use the results from the exact target commit and OCI digests recorded in its hosted run.
 
 ## Pinned application boundary
 
@@ -42,17 +43,20 @@ The historical commit is the merge of PR #97 and is the last application version
 
 The clean application checkouts are detached. Changing a reviewed baseline or the expected migration history requires an explicit source change. Historical code, migrations, and the baseline seed remain intact.
 
-### Baseline profiles and the blocked VPS scenario
+### Baseline profiles and the production baseline
 
 A baseline profile is a reviewed file in `rehearsal/baselines/` with `BASELINE_SHA`, `BASELINE_MIGRATION_COUNT`, `BASELINE_MIGRATION_HEAD` and `BASELINE_FIXTURE`. The hosted matrix selects `historical` and [`candidate-f40b870`](../rehearsal/baselines/candidate-f40b870.env) independently. The runner validates the profile, checkout and full migration list. The two baselines have identical EF migration files and use the same `historical-5` seed.
 
 `f40b870` and `91f6fa2` share the same Git tree. The diff from `94fa210` to `f40b870` changes only Storefront and Web presentation files and the README. The API Dockerfile, `.dockerignore`, and all API Dockerfile COPY directories (API, Infrastructure, Application, Domain, ServiceDefaults) are identical. There is one reconstructed application scenario for those API/UI inputs. This identifies equivalent tracked API build inputs at the two commits. It leaves the actual production build context and binary provenance open.
 
-To enable the VPS-specific scenario later:
+On 2026-12-23 the owner confirmed `f40b870` as the production baseline from read-only evidence. The `candidate-f40b870` profile therefore covers the deployed schema and application version, and no separate `vps.env` profile is needed. The profile name is unchanged.
 
-1. Collect read-only evidence on the VPS: the checked-out commit and working-tree state, the running image creation times, SHA-256 of files copied verbatim into the images, the `__EFMigrationsHistory` head and count, the PostgreSQL version and volume sizes. A local checkout SHA alone is not evidence of the running containers.
-2. Map that evidence to an exact commit or a narrow commit range and have the owner confirm it.
-3. Add `rehearsal/baselines/vps.env` and a fixture whose seed and assertions match that schema, then run the profile in the hosted workflow. Do not add a guessed baseline.
+Two limits remain:
+
+- **The API image is not a build of `f40b870`.** The running API image predates both `94fa210` and `f40b870` and is consistent with `5c4f55d`. The difference is two lines of API code, with no migration or schema change: see the [API image caveat](r09-vps-version-evidence.md#api-image-caveat). The rehearsal rebuilds its baseline images from source, so it does not exercise the exact production API image.
+- **The data is synthetic.** The rehearsal does not qualify the production data, RPO or RTO.
+
+If the deployment changes, repeat the [evidence procedure](r09-vps-version-evidence.md). Do not add a guessed baseline.
 
 ## Isolation and data provenance
 
@@ -120,4 +124,4 @@ A missing environment or profile, dirty/wrong SHA checkout, startup or migration
 
 ## Interpreting the guarantee
 
-A green run verifies this exact historical-to-target pair, fixture, PostgreSQL 16 deployment line, persistent-volume layout, and browser flow on the recorded runner/image versions. It is evidence for the documented path, not a general guarantee for arbitrary databases, the deployed VPS version, or future commits. The recorded durations come from a tiny synthetic dataset on a hosted runner; they are not an RPO or RTO for any real installation. It does not test production infrastructure, external integrations, live traffic draining, real payment providers, outbound email, DNS/TLS, load, or a production deployment. Operational restore still requires the normal access controls and incident procedures in the [production runbook](production-runbook.md).
+A green run verifies this exact historical-to-target pair, fixture, PostgreSQL 16 deployment line, persistent-volume layout, and browser flow on the recorded runner/image versions. It is evidence for the documented path, not a general guarantee for arbitrary databases, the production data or exact production images, or future commits. The recorded durations come from a tiny synthetic dataset on a hosted runner; they are not an RPO or RTO for any real installation. It does not test production infrastructure, external integrations, live traffic draining, real payment providers, outbound email, DNS/TLS, load, or a production deployment. Operational restore still requires the normal access controls and incident procedures in the [production runbook](production-runbook.md).
