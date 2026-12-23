@@ -41,6 +41,7 @@ builder.Services.AddOptions<ClientAppOptions>()
 builder.Services.AddOptions<StorefrontPublicUrlOptions>()
     .Bind(builder.Configuration.GetSection(StorefrontPublicUrlOptions.SectionName))
     .ValidateOnStart();
+builder.Services.Configure<CartCookieOptions>(builder.Configuration.GetSection(CartCookieOptions.SectionName));
 builder.Services.AddRazorComponents();
 builder.Services.AddSingleton<ISeoMetadataBuilder, SeoMetadataBuilder>();
 builder.Services.AddScoped<IStorefrontClientAppUrlResolver, StorefrontClientAppUrlResolver>();

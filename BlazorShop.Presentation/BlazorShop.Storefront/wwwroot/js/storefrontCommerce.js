@@ -1,9 +1,11 @@
 (function () {
   const cartCookieName = "my-cart";
+  const cartCookieDomain = resolveCartCookieDomain(document.currentScript?.dataset.cartCookieDomain);
   const maxCookieQuantity = 2147483647; // Existing ProcessCart.Quantity / checkout Int32 contract.
   const buttonSelector = "[data-storefront-add-to-cart]";
   const badgeSelector = "[data-storefront-cart-badge]";
   const cartRemoveSelector = "[data-storefront-cart-remove]";
+  const cartPageSelector = "[data-storefront-cart-page]";
   const cartClearSelector = "[data-storefront-cart-clear]";
   const cartQuantitySelector = "[data-storefront-cart-quantity]";
   const toastRegionSelector = "[data-storefront-toast-region]";
@@ -18,6 +20,54 @@
   let lastCartCookie = null;
   let badgePollHandle = 0;
 
+  // The cart is shared with the client app only when this host belongs to the configured parent domain.
+  // Any other host (localhost, single-host setups) keeps a host-only cookie.
+  function resolveCartCookieDomain(configuredDomain) {
+    const domain = (configuredDomain ?? "").trim().replace(/^\./, "").toLowerCase();
+    const host = window.location.hostname.toLowerCase();
+    return domain && (host === domain || host.endsWith(`.${domain}`)) ? domain : "";
+  }
+
+  function readRawCartCookies() {
+    const prefix = `${encodeURIComponent(cartCookieName)}=`;
+    return document.cookie.split(";").map((cookie) => cookie.trim())
+      .filter((cookie) => cookie.startsWith(prefix)).map((cookie) => cookie.substring(prefix.length));
+  }
+
+  function writeRawCartCookie(value, expires) {
+    if (cartCookieDomain) {
+      expireHostOnlyCartCookie();
+    }
+    const domain = cartCookieDomain ? `; domain=${cartCookieDomain}` : "";
+    document.cookie = `${encodeURIComponent(cartCookieName)}=${value}; expires=${expires}; path=/${domain}`;
+  }
+
+  function expireHostOnlyCartCookie() {
+    document.cookie = `${encodeURIComponent(cartCookieName)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  }
+
+  // Host-only carts written before the shared domain was configured would shadow the shared cart.
+  // The shared cart wins; without one, the host-only cart becomes the shared cart.
+  // Returns true when a duplicate was dropped, so a server-rendered cart may be out of date.
+  function adoptSharedCartCookie() {
+    const before = readRawCartCookies();
+    if (!cartCookieDomain || before.length === 0) {
+      return false;
+    }
+
+    expireHostOnlyCartCookie();
+    const after = readRawCartCookies();
+    if (after.length === 0) {
+      writeRawCartCookie(before[0], cartExpiry());
+    }
+
+    return before.length > 1 && after.length === 1;
+  }
+
+  function cartExpiry() {
+    return new Date(Date.now() + cartLifetimeDays * 24 * 60 * 60 * 1000).toUTCString();
+  }
+
   function readCookie(name) {
     const encodedName = `${encodeURIComponent(name)}=`;
     const cookies = document.cookie.split(";");
@@ -31,15 +81,6 @@
     }
 
     return null;
-  }
-
-  function writeCookie(name, value, days, path) {
-    const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString();
-    document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}; expires=${expires}; path=${path}`;
-  }
-
-  function removeCookie(name, path) {
-    document.cookie = `${encodeURIComponent(name)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${path}`;
   }
 
   function parseNumber(value) {
@@ -144,14 +185,14 @@
       : [];
 
     if (normalizedItems.length === 0) {
-      removeCookie(cartCookieName, "/");
+      writeRawCartCookie("", "Thu, 01 Jan 1970 00:00:00 GMT");
       lastCartCookie = null;
       updateBadges([]);
       document.dispatchEvent(new CustomEvent(cartChangedEventName, { detail: { count: 0 } }));
       return;
     }
 
-    writeCookie(cartCookieName, JSON.stringify(normalizedItems), cartLifetimeDays, "/");
+    writeRawCartCookie(encodeURIComponent(JSON.stringify(normalizedItems)), cartExpiry());
     lastCartCookie = readCookie(cartCookieName);
     updateBadges(normalizedItems);
     document.dispatchEvent(new CustomEvent(cartChangedEventName, { detail: { count: getCartCount(normalizedItems) } }));
@@ -500,6 +541,11 @@
   }
 
   function initialize() {
+    if (adoptSharedCartCookie() && document.querySelector(cartPageSelector)) {
+      window.location.reload();
+      return;
+    }
+
     flushQueuedToast();
     updateBadges();
     startBadgePolling();
