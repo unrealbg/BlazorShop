@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @inject IPublicStorefrontUrlResolver StorefrontUrlResolver
 
+<WorkspaceDemoStrip />
 <div class="v2-workspace v2-access">
     <Toast />
     <a class="v2-skip" href="@(NavigationManager.Uri.Split('#')[0] + "#access-content")" @onclick="FocusContentAsync" @onclick:preventDefault>Skip to content</a>

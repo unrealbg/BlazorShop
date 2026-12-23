@@ -15,7 +15,7 @@
             <h1>My Cart</h1>
             <p>Review your items before continuing to checkout.</p>
         </div>
-        <span class="bs-v2-count" role="status">@ItemCount item@(ItemCount == 1 ? string.Empty : "s") in cart</span>
+        <span class="bs-v2-count obs-num" role="status">@ItemCount item@(ItemCount == 1 ? string.Empty : "s") in cart</span>
     </header>
 
     @foreach (var alert in Alerts)

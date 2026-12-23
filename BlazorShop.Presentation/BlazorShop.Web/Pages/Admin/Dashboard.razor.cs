@@ -20,6 +20,10 @@
         private const int OrdersPageSize = 100;
         private const string OrdersLoadError = "We couldn't load orders right now. Please try again.";
 
+        // --obs-accent; a canvas cannot resolve CSS variables.
+        private const string ChartLineColor = "#2563EB";
+        private const string ChartFillColor = "rgba(37,99,235,0.12)";
+
         private List<GetOrder> _orders = new();
         private bool _ordersLoading;
         private string? _ordersError;
@@ -310,8 +314,8 @@
                     values,
                     new ChartSeriesOptions(
                         "Revenue (€)",
-                        "#0ea5e9",
-                        "rgba(14,165,233,0.15)",
+                        ChartLineColor,
+                        ChartFillColor,
                         Tension: 0.3,
                         BorderWidth: 2,
                         PointRadius: 2,
@@ -328,8 +332,8 @@
                     values,
                     new ChartSeriesOptions(
                         "Traffic (sign-ups)",
-                        "#a855f7",
-                        "rgba(168,85,247,0.15)",
+                        ChartLineColor,
+                        ChartFillColor,
                         Tension: 0.3,
                         BorderWidth: 2,
                         PointRadius: 2,
@@ -430,15 +434,15 @@
         {
             if (value > 0)
             {
-                return "text-emerald-600";
+                return "v2-status v2-status-success";
             }
 
             if (value < 0)
             {
-                return "text-rose-600";
+                return "v2-status v2-status-danger";
             }
 
-            return "text-neutral-600";
+            return "v2-status";
         }
 
         private bool IsQuickRangeSelected(int days)

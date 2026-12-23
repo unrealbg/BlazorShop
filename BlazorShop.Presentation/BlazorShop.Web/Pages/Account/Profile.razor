@@ -14,14 +14,14 @@
 
     <div class="v2-content-grid">
         <section class="bs-panel-soft p-6">
-            <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Current Details</p>
+            <p class="v2-label">Current Details</p>
             <div class="mt-5 space-y-4 text-sm text-slate-700">
-                <div class="rounded-2xl border border-white/40 bg-white/80 px-4 py-4">
-                    <div class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Name</div>
+                <div class="v2-box">
+                    <div class="v2-label">Name</div>
                     <div class="mt-2 text-lg font-semibold text-slate-950">@_userName</div>
                 </div>
-                <div class="rounded-2xl border border-white/40 bg-white/80 px-4 py-4">
-                    <div class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Email</div>
+                <div class="v2-box">
+                    <div class="v2-label">Email</div>
                     <div class="mt-2 break-all text-lg font-semibold text-slate-950">@_userEmail</div>
                 </div>
             </div>
@@ -34,7 +34,7 @@
 
         <section class="bs-panel p-6">
             <div>
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Edit</p>
+                <p class="v2-label">Edit</p>
                 <h2 class="mt-2 text-2xl font-bold text-slate-950">Update your profile</h2>
             </div>
 
@@ -42,7 +42,7 @@
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrWhiteSpace(_errorMessage))
                 {
-                    <div class="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700" role="alert">@_errorMessage</div>
+                    <div class="v2-notice v2-notice-error" role="alert">@_errorMessage</div>
                 }
                 <ValidationSummary class="text-sm text-red-700" />
                 <div>

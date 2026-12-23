@@ -1,0 +1,80 @@
+/* Obsidian Showcase design tokens, shared by BlazorShop.Web and BlazorShop.Storefront.
+   Single source: the Storefront project publishes BlazorShop.Web/wwwroot, so do not add a second copy.
+   Tailwind maps these tokens to obs-* utilities in BlazorShop.Web/tailwind.config.js. */
+
+/* Named apart from the "Inter" face in fonts.css so that linking this file does not change
+   font stacks that already list Inter. Browsers fetch it only once an element uses the token. */
+@font-face {
+  font-family: "Inter Variable";
+  src: url("../fonts/InterVariable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  /* Obsidian chrome: header, footer, admin and account sidebar, demo bar */
+  --obs-chrome-bg: #0E1116;
+  --obs-chrome-surface: #161B22;
+  --obs-chrome-hover: #1F2630;
+  --obs-chrome-border: #262C36;
+  --obs-chrome-ink: #F3F4F6;
+  --obs-chrome-muted: #9CA3AF;
+  /* Chrome-only variants: cobalt text and field borders need more light on #0E1116 */
+  --obs-chrome-border-strong: #6B7280;
+  --obs-chrome-accent: #60A5FA;
+  --obs-chrome-success: #34D399;
+
+  /* Light gallery and workspace surfaces */
+  --obs-canvas: #F4F5F7;
+  --obs-surface: #FFFFFF;
+  --obs-surface-subtle: #F8FAFC;
+  --obs-border: #E2E8F0;
+  --obs-border-strong: #CBD5E1;
+
+  /* Typography ink */
+  --obs-ink: #0F172A;
+  --obs-ink-secondary: #475569;
+  --obs-ink-muted: #64748B;
+
+  /* Primary accent: cobalt */
+  --obs-accent: #2563EB;
+  --obs-accent-hover: #1D4ED8;
+  --obs-accent-soft: #EFF6FF;
+  --obs-accent-ring: rgba(37, 99, 235, 0.28);
+
+  /* Semantic statuses. Use -ink for text; the base colours are for icons, dots and borders */
+  --obs-success: #059669;
+  --obs-success-bg: #ECFDF5;
+  --obs-success-border: #A7F3D0;
+  --obs-success-ink: #047857;
+  --obs-warning: #D97706;
+  --obs-warning-bg: #FFFBEB;
+  --obs-warning-border: #FDE68A;
+  --obs-warning-ink: #92400E;
+  --obs-danger: #DC2626;
+  --obs-danger-bg: #FEF2F2;
+  --obs-danger-border: #FECACA;
+  --obs-danger-ink: #B91C1C;
+  --obs-info: #0284C7;
+  --obs-info-bg: #F0F9FF;
+  --obs-info-border: #BAE6FD;
+  --obs-info-ink: #0369A1;
+
+  /* Geometry and depth */
+  --obs-radius-sm: 6px;
+  --obs-radius-md: 10px;
+  --obs-radius-lg: 14px;
+  --obs-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --obs-shadow-elevated: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
+
+  /* Typography */
+  --obs-font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --obs-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Prices, quantities, order numbers and other figures that must align */
+.obs-num {
+  font-family: var(--obs-font-mono);
+  font-variant-numeric: tabular-nums;
+}

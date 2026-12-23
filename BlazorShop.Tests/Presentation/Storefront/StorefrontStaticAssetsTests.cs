@@ -43,6 +43,8 @@ namespace BlazorShop.Tests.Presentation.Storefront
 
         [Theory]
         [InlineData("/css/ui-v2-storefront.css", "text/css")]
+        [InlineData("/css/obsidian-tokens.css", "text/css")]
+        [InlineData("/fonts/InterVariable.woff2", "font/woff2")]
         [InlineData("/ui-v2/hero-chair.svg", "image/svg+xml")]
         public async Task UiV2StaticAssetEndpoint_ReturnsExpectedContentType(string path, string contentType)
         {

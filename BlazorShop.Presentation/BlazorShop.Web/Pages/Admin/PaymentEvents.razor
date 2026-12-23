@@ -43,7 +43,7 @@
     }
     else if ((_page?.Items.Count ?? 0) == 0)
     {
-        <div class="bs-panel-soft mt-6 px-6 py-5 text-center font-semibold text-blue-800">No payment events found.</div>
+        <div class="bs-panel-soft mt-6 px-6 py-5 v2-muted text-center font-semibold">No payment events found.</div>
     }
     else
     {
@@ -69,8 +69,8 @@
                                 <div class="font-mono text-xs break-all">@paymentEvent.ProviderEventId</div>
                                 <div class="mt-1 text-xs text-slate-500">@paymentEvent.EventType</div>
                             </td>
-                            <td data-label="Order" class="px-3 py-3 break-all">@(paymentEvent.OrderReference ?? "Unlinked")</td>
-                            <td data-label="Expected" class="px-3 py-3">@FormatExpectedAmount(paymentEvent)</td>
+                            <td data-label="Order" class="obs-num px-3 py-3 break-all">@(paymentEvent.OrderReference ?? "Unlinked")</td>
+                            <td data-label="Expected" class="obs-num px-3 py-3">@FormatExpectedAmount(paymentEvent)</td>
                             <td data-label="Reason" class="px-3 py-3 whitespace-pre-wrap break-words">@paymentEvent.FailureReason</td>
                             <td data-label="Resolution" class="px-3 py-3">
                                 @if (paymentEvent.IsResolved)
@@ -80,7 +80,7 @@
                                 }
                                 else
                                 {
-                                    <span class="rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Unresolved</span>
+                                    <span class="v2-status v2-status-warning">Unresolved</span>
                                 }
                             </td>
                             <td data-label="Actions" class="px-3 py-3 text-right">
@@ -118,12 +118,12 @@
                     It does not refund, charge or restock anything.
                 </div>
                 <dl class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Stripe event</dt><dd class="mt-1 font-mono text-xs break-all text-slate-900">@_resolving.ProviderEventId</dd></div>
-                    <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Order</dt><dd class="mt-1 break-all text-slate-900">@(_resolving.OrderReference ?? "Unlinked")</dd></div>
-                    <div class="sm:col-span-2"><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Reason</dt><dd class="mt-1 whitespace-pre-wrap break-words text-slate-900">@_resolving.FailureReason</dd></div>
+                    <div><dt class="v2-label">Stripe event</dt><dd class="mt-1 font-mono text-xs break-all text-slate-900">@_resolving.ProviderEventId</dd></div>
+                    <div><dt class="v2-label">Order</dt><dd class="mt-1 break-all text-slate-900">@(_resolving.OrderReference ?? "Unlinked")</dd></div>
+                    <div class="sm:col-span-2"><dt class="v2-label">Reason</dt><dd class="mt-1 whitespace-pre-wrap break-words text-slate-900">@_resolving.FailureReason</dd></div>
                 </dl>
                 <label class="block">
-                    <span class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Resolution note (required)</span>
+                    <span class="v2-label">Resolution note (required)</span>
                     <textarea aria-label="Resolution note" class="mt-1 border rounded w-full px-2 py-1 min-h-24" maxlength="@ResolvePaymentEventRequest.MaxResolutionNoteLength"
                               placeholder="What was done in Stripe?" @bind="_resolutionNote" @bind:event="oninput" disabled="@_isResolving"></textarea>
                 </label>

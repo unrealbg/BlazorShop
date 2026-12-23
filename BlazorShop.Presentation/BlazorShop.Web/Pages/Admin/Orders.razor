@@ -53,8 +53,8 @@
                 <div class="text-xs text-neutral-600 break-all">@g.Key.Email</div>
               </div>
               <div class="text-right shrink-0">
-                <div class="text-sm">Orders: <b>@g.Count()</b></div>
-                <div class="text-sm">Total: <b>@string.Join(", ", g.GroupBy(x => x.Currency).Select(currency => $"{currency.Key} {currency.Sum(x => x.TotalAmount):F2}"))</b></div>
+                <div class="text-sm">Orders: <b class="obs-num">@g.Count()</b></div>
+                <div class="text-sm">Total: <b class="obs-num">@string.Join(", ", g.GroupBy(x => x.Currency).Select(currency => $"{currency.Key} {currency.Sum(x => x.TotalAmount):F2}"))</b></div>
               </div>
             </button>
 
@@ -66,18 +66,18 @@
                   <div class="bs-panel-soft overflow-hidden p-0">
                     <div class="flex flex-col gap-2 bg-slate-50/80 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
                       <div class="text-sm flex items-center gap-2 flex-wrap">
-                        <span><span class="font-semibold">Ref:</span> @o.Reference</span>
+                        <span><span class="font-semibold">Ref:</span> <span class="obs-num">@o.Reference</span></span>
                         <button class="bs-subtle-action-link text-xs" @onclick="() => CopyAsync(o.Reference)">Copy</button>
                         <span class="ml-2"><span class="font-semibold">Date:</span> @o.CreatedOn.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</span>
                         <button class="bs-subtle-action-link text-xs" @onclick="() => OpenDetailsDialog(o)">Details</button>
                       </div>
-                      <div class="text-sm">
-                        <span class="mr-3">Order: <b>@o.OrderStatus</b></span>
-                        <span class="mr-3">Payment: <b>@o.PaymentStatus</b></span>
-                        <span class="mr-3">Fulfillment: <b>@o.FulfillmentStatus</b></span>
+                      <div class="flex flex-wrap items-center gap-2 text-sm">
+                        <span class="@StatusTone.For(o.OrderStatus)">Order: <b>@o.OrderStatus</b></span>
+                        <span class="@StatusTone.For(o.PaymentStatus)">Payment: <b>@o.PaymentStatus</b></span>
+                        <span class="@StatusTone.For(o.FulfillmentStatus)">Fulfillment: <b>@o.FulfillmentStatus</b></span>
                         @if (o.RequiresPaymentAttention)
                         {
-                          <a href="/admin/payment-events" class="mr-3 rounded-full bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900" title="An unresolved Stripe payment discrepancy blocks fulfillment">Payment attention</a>
+                          <a href="/admin/payment-events" class="v2-status v2-status-warning" title="An unresolved Stripe payment discrepancy blocks fulfillment">Payment attention</a>
                         }
                         <button class="bs-subtle-action-link" @onclick="() => OpenTrackDialog(o)">Edit</button>
                       </div>
@@ -140,7 +140,7 @@
                           }
                         </tbody>
                       </table>
-                      <div class="mt-2 text-right text-sm font-semibold">Order Total: @o.Currency @o.TotalAmount.ToString("F2")</div>
+                      <div class="mt-2 text-right text-sm font-semibold">Order Total: <span class="obs-num">@o.Currency @o.TotalAmount.ToString("F2")</span></div>
                       <div class="text-right text-xs text-neutral-600">
                         @if (o.ShippedOn.HasValue) {<span class="mr-3">Shipped: @o.ShippedOn.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>}
                         @if (o.DeliveredOn.HasValue) {<span>Delivered: @o.DeliveredOn.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>}
@@ -155,7 +155,7 @@
       }
       else
       {
-        <div class="bs-panel-soft mt-6 px-6 py-5 text-center font-semibold text-blue-800">No orders</div>
+        <div class="bs-panel-soft mt-6 px-6 py-5 v2-muted text-center font-semibold">No orders</div>
       }
     </div>
   </div>
@@ -208,13 +208,13 @@
       }
       <div class="grid grid-cols-1 gap-4 text-sm lg:grid-cols-2">
         <section class="bs-panel-soft p-4">
-          <div class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Customer</div>
+          <div class="v2-label">Customer</div>
           <div class="mt-2 font-semibold text-slate-950">@(_detailsOrder.CustomerName ?? "(Unknown)")</div>
           <div class="mt-1 break-all text-slate-600">@_detailsOrder.CustomerEmail</div>
           <div class="mt-1 break-all text-slate-500">@_detailsOrder.UserId</div>
         </section>
         <section class="bs-panel-soft p-4">
-          <div class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Fulfillment</div>
+          <div class="v2-label">Fulfillment</div>
           <div class="mt-2 text-slate-950">Order: @_detailsOrder.OrderStatus</div>
           <div class="mt-1 text-slate-700">Payment: @_detailsOrder.PaymentStatus (@_detailsOrder.PaymentMethod)</div>
           <div class="mt-1 text-slate-700">Fulfillment: @_detailsOrder.FulfillmentStatus</div>
@@ -245,11 +245,11 @@
         </table>
       </div>
       <div class="mt-4 grid grid-cols-2 gap-2 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 sm:grid-cols-5">
-        <div>Subtotal: @_detailsOrder.Currency @_detailsOrder.SubtotalAmount.ToString("F2")</div>
-        <div>Discount: @_detailsOrder.Currency @_detailsOrder.DiscountAmount.ToString("F2")</div>
-        <div>Shipping: @_detailsOrder.Currency @_detailsOrder.ShippingAmount.ToString("F2")</div>
-        <div>Tax: @_detailsOrder.Currency @_detailsOrder.TaxAmount.ToString("F2")</div>
-        <div class="font-semibold">Total: @_detailsOrder.Currency @_detailsOrder.TotalAmount.ToString("F2")</div>
+        <div>Subtotal: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.SubtotalAmount.ToString("F2")</span></div>
+        <div>Discount: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.DiscountAmount.ToString("F2")</span></div>
+        <div>Shipping: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.ShippingAmount.ToString("F2")</span></div>
+        <div>Tax: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.TaxAmount.ToString("F2")</span></div>
+        <div class="font-semibold">Total: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.TotalAmount.ToString("F2")</span></div>
       </div>
       <div class="mt-4 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">@(!string.IsNullOrWhiteSpace(_detailsOrder.AdminNote) ? _detailsOrder.AdminNote : "No admin note.")</div>
       @if (CanCancel(_detailsOrder))

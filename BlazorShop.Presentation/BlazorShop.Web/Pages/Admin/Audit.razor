@@ -33,7 +33,7 @@
     }
     else if ((_page?.Items.Count ?? 0) == 0)
     {
-        <div class="bs-panel-soft mt-6 px-6 py-5 text-center font-semibold text-blue-800">No audit entries found.</div>
+        <div class="bs-panel-soft mt-6 px-6 py-5 v2-muted text-center font-semibold">No audit entries found.</div>
     }
     else
     {
@@ -55,7 +55,7 @@
                         <tr>
                             <td data-label="Date" class="px-3 py-3">@entry.CreatedOn.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</td>
                             <td data-label="Actor" class="px-3 py-3 break-all">@(!string.IsNullOrWhiteSpace(entry.ActorEmail) ? entry.ActorEmail : entry.ActorUserId ?? "-")</td>
-                            <td data-label="Action" class="px-3 py-3"><span class="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-700">@entry.Action</span></td>
+                            <td data-label="Action" class="px-3 py-3"><span class="v2-status">@entry.Action</span></td>
                             <td data-label="Entity" class="px-3 py-3">@entry.EntityType</td>
                             <td data-label="Summary" class="px-3 py-3">@entry.Summary</td>
                             <td data-label="Actions" class="px-3 py-3 text-right">
@@ -85,13 +85,13 @@
         @if (_selected is not null)
         {
             <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Actor</dt><dd class="mt-1 break-all text-slate-900">@(!string.IsNullOrWhiteSpace(_selected.ActorEmail) ? _selected.ActorEmail : _selected.ActorUserId ?? "-")</dd></div>
-                <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Date</dt><dd class="mt-1 text-slate-900">@_selected.CreatedOn.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd></div>
-                <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Action</dt><dd class="mt-1 text-slate-900">@_selected.Action</dd></div>
-                <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Entity</dt><dd class="mt-1 break-all text-slate-900">@_selected.EntityType @_selected.EntityId</dd></div>
-                <div class="sm:col-span-2"><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Summary</dt><dd class="mt-1 text-slate-900">@_selected.Summary</dd></div>
-                <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">IP</dt><dd class="mt-1 text-slate-900">@(_selected.IpAddress ?? "-")</dd></div>
-                <div><dt class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">User agent</dt><dd class="mt-1 break-all text-slate-900">@(_selected.UserAgent ?? "-")</dd></div>
+                <div><dt class="v2-label">Actor</dt><dd class="mt-1 break-all text-slate-900">@(!string.IsNullOrWhiteSpace(_selected.ActorEmail) ? _selected.ActorEmail : _selected.ActorUserId ?? "-")</dd></div>
+                <div><dt class="v2-label">Date</dt><dd class="mt-1 text-slate-900">@_selected.CreatedOn.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd></div>
+                <div><dt class="v2-label">Action</dt><dd class="mt-1 text-slate-900">@_selected.Action</dd></div>
+                <div><dt class="v2-label">Entity</dt><dd class="mt-1 break-all text-slate-900">@_selected.EntityType @_selected.EntityId</dd></div>
+                <div class="sm:col-span-2"><dt class="v2-label">Summary</dt><dd class="mt-1 text-slate-900">@_selected.Summary</dd></div>
+                <div><dt class="v2-label">IP</dt><dd class="mt-1 text-slate-900">@(_selected.IpAddress ?? "-")</dd></div>
+                <div><dt class="v2-label">User agent</dt><dd class="mt-1 break-all text-slate-900">@(_selected.UserAgent ?? "-")</dd></div>
             </dl>
             <pre class="mt-4 max-h-96 overflow-auto rounded bg-slate-950 p-4 text-xs text-slate-50">@FormatJson(_selected.MetadataJson)</pre>
         }

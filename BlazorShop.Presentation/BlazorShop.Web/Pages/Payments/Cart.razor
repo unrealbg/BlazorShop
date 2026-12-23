@@ -152,9 +152,9 @@
             <dl class="v2-checkout-bank">
                 <div><dt>Bank</dt><dd>@_btInfo.BankName</dd></div>
                 <div><dt>Beneficiary</dt><dd>@_btInfo.Beneficiary</dd></div>
-                <div><dt>IBAN</dt><dd>@_btInfo.Iban</dd></div>
-                <div><dt>Amount</dt><dd>@_btInfo.Amount.ToString("F2") @_btInfo.Currency</dd></div>
-                <div><dt>Reference</dt><dd>@_btInfo.Reference</dd></div>
+                <div><dt>IBAN</dt><dd class="obs-num">@_btInfo.Iban</dd></div>
+                <div><dt>Amount</dt><dd class="obs-num">@_btInfo.Amount.ToString("F2") @_btInfo.Currency</dd></div>
+                <div><dt>Reference</dt><dd class="obs-num">@_btInfo.Reference</dd></div>
                 @if (!string.IsNullOrWhiteSpace(_btInfo.AdditionalInfo))
                 {
                     <div><dt>Additional information</dt><dd>@_btInfo.AdditionalInfo</dd></div>
