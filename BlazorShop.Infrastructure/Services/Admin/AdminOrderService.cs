@@ -7,10 +7,13 @@ namespace BlazorShop.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Admin.Orders;
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Admin;
+    using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities.Payment;
     using BlazorShop.Infrastructure.Data;
+
+    using FluentValidation;
 
     using Microsoft.EntityFrameworkCore;
 
@@ -19,12 +22,30 @@ namespace BlazorShop.Infrastructure.Services.Admin
         private readonly AppDbContext _db;
         private readonly IOrderTrackingService _trackingService;
         private readonly IAdminAuditService _auditService;
+        private readonly IInventoryReservationService _inventoryReservationService;
+        private readonly IStripeOrderReconciler _stripeOrderReconciler;
+        private readonly IValidator<UpdateTrackingRequest> _trackingValidator;
+        private readonly IValidator<UpdateShippingStatusRequest> _shippingStatusValidator;
+        private readonly IValidator<UpdateOrderAdminNoteRequest> _adminNoteValidator;
 
-        public AdminOrderService(AppDbContext db, IOrderTrackingService trackingService, IAdminAuditService auditService)
+        public AdminOrderService(
+            AppDbContext db,
+            IOrderTrackingService trackingService,
+            IAdminAuditService auditService,
+            IInventoryReservationService inventoryReservationService,
+            IStripeOrderReconciler stripeOrderReconciler,
+            IValidator<UpdateTrackingRequest> trackingValidator,
+            IValidator<UpdateShippingStatusRequest> shippingStatusValidator,
+            IValidator<UpdateOrderAdminNoteRequest> adminNoteValidator)
         {
             _db = db;
             _trackingService = trackingService;
             _auditService = auditService;
+            _inventoryReservationService = inventoryReservationService;
+            _stripeOrderReconciler = stripeOrderReconciler;
+            _trackingValidator = trackingValidator;
+            _shippingStatusValidator = shippingStatusValidator;
+            _adminNoteValidator = adminNoteValidator;
         }
 
         public async Task<PagedResult<GetOrder>> GetAsync(AdminOrderQueryDto query)
@@ -110,11 +131,24 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure("Order id is required.", ServiceResponseType.ValidationError);
             }
 
+            var validationError = await ValidateAsync(_trackingValidator, request);
+            if (validationError is not null)
+            {
+                return validationError;
+            }
+
+            request = new UpdateTrackingRequest
+            {
+                Carrier = request.Carrier?.Trim() ?? string.Empty,
+                TrackingNumber = request.TrackingNumber?.Trim() ?? string.Empty,
+                TrackingUrl = request.TrackingUrl?.Trim() ?? string.Empty,
+            };
+
             var updated = await _trackingService.UpdateTrackingDetailsAsync(
                 id,
-                request.Carrier?.Trim() ?? string.Empty,
-                request.TrackingNumber?.Trim() ?? string.Empty,
-                request.TrackingUrl?.Trim() ?? string.Empty);
+                request.Carrier,
+                request.TrackingNumber,
+                request.TrackingUrl);
 
             if (!updated.Success)
             {
@@ -138,8 +172,13 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure("Order id is required.", ServiceResponseType.ValidationError);
             }
 
-            if (string.IsNullOrWhiteSpace(request.FulfillmentStatus)
-                || !Enum.TryParse<FulfillmentStatus>(request.FulfillmentStatus, true, out var fulfillmentStatus)
+            var validationError = await ValidateAsync(_shippingStatusValidator, request);
+            if (validationError is not null)
+            {
+                return validationError;
+            }
+
+            if (!Enum.TryParse<FulfillmentStatus>(request.FulfillmentStatus.Trim(), true, out var fulfillmentStatus)
                 || !Enum.IsDefined(fulfillmentStatus))
             {
                 return Failure("Fulfillment status is invalid.", ServiceResponseType.ValidationError);
@@ -173,9 +212,10 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 return Failure("Order id is required.", ServiceResponseType.ValidationError);
             }
 
-            if (request.AdminNote?.Length > 2000)
+            var validationError = await ValidateAsync(_adminNoteValidator, request);
+            if (validationError is not null)
             {
-                return Failure("Admin note must be 2,000 characters or fewer.", ServiceResponseType.ValidationError);
+                return validationError;
             }
 
             var order = await _db.Orders.Include(item => item.Lines).FirstOrDefaultAsync(item => item.Id == id);
@@ -191,6 +231,159 @@ namespace BlazorShop.Infrastructure.Services.Admin
             return Success((await MapOrdersAsync(new[] { order })).Single(), "Order admin note updated successfully.");
         }
 
+        public async Task<ServiceResponse<GetOrder>> CancelOrderAsync(Guid id, CancellationToken cancellationToken = default)
+        {
+            if (id == Guid.Empty)
+            {
+                return Failure("Order id is required.", ServiceResponseType.ValidationError);
+            }
+
+            var order = await GetOrderEntityAsync(id);
+            if (order is null)
+            {
+                return Failure("Order not found.", ServiceResponseType.NotFound);
+            }
+
+            // Repeating a cancel is a no-op: no second audit entry and no inventory work.
+            if (OrderLifecyclePolicy.IsCancelled(order))
+            {
+                return await SuccessAsync(order, "Order is already cancelled.");
+            }
+
+            if (!OrderLifecyclePolicy.CanCancel(order, out var reason))
+            {
+                return Failure(reason ?? "This order cannot be cancelled.", ServiceResponseType.Conflict);
+            }
+
+            return order.PaymentMethod == OrderPaymentMethod.BankTransfer
+                ? await CancelBankTransferOrderAsync(order, cancellationToken)
+                : await CancelStripeOrderAsync(order, cancellationToken);
+        }
+
+        private async Task<ServiceResponse<GetOrder>> CancelBankTransferOrderAsync(Order order, CancellationToken cancellationToken)
+        {
+            // One locked transaction sets the order and payment to Cancelled and releases the
+            // reserved stock exactly once (OrderLifecyclePolicy.GetOrderStatusAfterPayment).
+            var transition = await _inventoryReservationService.TransitionOrderAsync(
+                order.Id,
+                OrderPaymentStatus.Cancelled,
+                InventoryReservationStatus.Released,
+                cancellationToken);
+            switch (transition.Outcome)
+            {
+                case InventoryTransitionOutcome.Applied:
+                    var cancelled = await GetOrderEntityAsync(order.Id);
+                    var releasedReservations = await _db.InventoryReservations
+                        .AsNoTracking()
+                        .CountAsync(
+                            reservation => reservation.OrderId == order.Id
+                                && reservation.Status == InventoryReservationStatus.Released,
+                            cancellationToken);
+                    await LogAsync(
+                        "Order.Cancelled",
+                        order.Id,
+                        "Order cancelled by admin; reserved stock released.",
+                        new
+                        {
+                            PaymentMethod = order.PaymentMethod.ToString(),
+                            PreviousPaymentStatus = order.PaymentStatus.ToString(),
+                            NewPaymentStatus = cancelled!.PaymentStatus.ToString(),
+                            Source = "AdminLocal",
+                            ReleasedReservations = releasedReservations,
+                            InventoryNote = transition.ErrorMessage,
+                        });
+                    return await SuccessAsync(cancelled, "Order cancelled and reserved stock released.");
+                case InventoryTransitionOutcome.AlreadyApplied:
+                    return await ResolveConcurrentCancelAsync(order.Id);
+                case InventoryTransitionOutcome.OrderNotFound:
+                    return Failure("Order not found.", ServiceResponseType.NotFound);
+                default:
+                    return Failure(
+                        transition.ErrorMessage ?? "The order's inventory could not be released, so it was not cancelled.",
+                        ServiceResponseType.Conflict);
+            }
+        }
+
+        private async Task<ServiceResponse<GetOrder>> CancelStripeOrderAsync(Order order, CancellationToken cancellationToken)
+        {
+            // Never release card-order stock locally: Stripe must confirm the session expired
+            // unpaid (the reconciler expires an open session and re-reads it first).
+            var reconciliation = await _stripeOrderReconciler.ReconcileAsync(order.Id, cancellationToken);
+            switch (reconciliation.Outcome)
+            {
+                case StripeOrderReconciliationOutcome.ReconciledCancelled:
+                    var cancelled = await GetOrderEntityAsync(order.Id);
+                    await LogAsync(
+                        "Order.Cancelled",
+                        order.Id,
+                        "Order cancelled by admin after Stripe confirmed the payment session expired unpaid; reserved stock released.",
+                        new
+                        {
+                            PaymentMethod = order.PaymentMethod.ToString(),
+                            PreviousPaymentStatus = order.PaymentStatus.ToString(),
+                            NewPaymentStatus = cancelled!.PaymentStatus.ToString(),
+                            Source = "StripeConfirmed",
+                            reconciliation.PaymentTransactionId,
+                        });
+                    return await SuccessAsync(cancelled, "Order cancelled and reserved stock released.");
+                case StripeOrderReconciliationOutcome.ReconciledPaid:
+                    await LogAsync(
+                        "Order.CancelRejectedPaid",
+                        order.Id,
+                        "Admin cancel attempt found the order paid in Stripe; it was marked Paid instead.",
+                        new
+                        {
+                            PaymentMethod = order.PaymentMethod.ToString(),
+                            PreviousPaymentStatus = order.PaymentStatus.ToString(),
+                            NewPaymentStatus = OrderPaymentStatus.Paid.ToString(),
+                            Source = "StripeConfirmed",
+                            reconciliation.PaymentTransactionId,
+                        });
+                    return Failure(
+                        "Stripe confirmed this order was already paid. The order has been marked as Paid and cannot be cancelled.",
+                        ServiceResponseType.Conflict);
+                case StripeOrderReconciliationOutcome.AlreadyTerminal:
+                    return await ResolveConcurrentCancelAsync(order.Id);
+                case StripeOrderReconciliationOutcome.StillOpen:
+                    return StripeNotCancelled("Stripe still reports the card payment session as open.", "Try again later.");
+                case StripeOrderReconciliationOutcome.MissingProviderSession:
+                    return StripeNotCancelled("This card order has no recorded Stripe session, so its payment cannot be checked.", "Review it manually.");
+                case StripeOrderReconciliationOutcome.MissingInitializationSnapshot:
+                    return StripeNotCancelled("The stored Stripe checkout details for this order are missing, so its payment cannot be verified.", "Review it manually.");
+                case StripeOrderReconciliationOutcome.StripeDisabled:
+                    return StripeNotCancelled("Card payments are disabled, so Stripe cannot confirm this order's payment status.", "Enable Stripe or review it manually.");
+                case StripeOrderReconciliationOutcome.NotFound:
+                    return StripeNotCancelled("This card order has no Stripe payment record, so it cannot be cancelled safely.", "Review it manually.");
+                default:
+                    return StripeNotCancelled("Stripe could not confirm the card payment status.", "Try again later.");
+            }
+        }
+
+        /// <summary>
+        /// The order changed under the cancel (a second admin click, a webhook or the sweeper):
+        /// already cancelled is a success without a second audit entry, anything else a conflict.
+        /// </summary>
+        private async Task<ServiceResponse<GetOrder>> ResolveConcurrentCancelAsync(Guid id)
+        {
+            var current = await GetOrderEntityAsync(id);
+            if (current is null)
+            {
+                return Failure("Order not found.", ServiceResponseType.NotFound);
+            }
+
+            return OrderLifecyclePolicy.IsCancelled(current)
+                ? await SuccessAsync(current, "Order is already cancelled.")
+                : Failure(
+                    $"The order can no longer be cancelled. Its payment is {current.PaymentStatus}.",
+                    ServiceResponseType.Conflict);
+        }
+
+        private static ServiceResponse<GetOrder> StripeNotCancelled(string cause, string action) =>
+            Failure($"{cause} The order was not cancelled and its stock remains reserved. {action}", ServiceResponseType.Conflict);
+
+        private async Task<ServiceResponse<GetOrder>> SuccessAsync(Order order, string message) =>
+            Success((await MapOrdersAsync(new[] { order })).Single(), message);
+
         private async Task<Order?> GetOrderEntityAsync(Guid id)
         {
             return id == Guid.Empty
@@ -198,8 +391,22 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 : await _db.Orders.Include(order => order.Lines).AsNoTracking().FirstOrDefaultAsync(order => order.Id == id);
         }
 
-        private Task<IReadOnlyList<GetOrder>> MapOrdersAsync(IReadOnlyCollection<Order> orders)
+        private async Task<IReadOnlyList<GetOrder>> MapOrdersAsync(IReadOnlyCollection<Order> orders)
         {
+            // One query for the whole page, never one per order.
+            var orderIds = orders.Select(order => order.Id).ToArray();
+            var ordersRequiringAttention = orderIds.Length == 0
+                ? new HashSet<Guid>()
+                : (await _db.PaymentProviderEvents
+                    .AsNoTracking()
+                    .Where(providerEvent => providerEvent.OrderId.HasValue
+                        && orderIds.Contains(providerEvent.OrderId.Value)
+                        && providerEvent.ProcessingOutcome == PaymentProviderEventOutcome.RequiresAttention
+                        && providerEvent.ResolvedOn == null)
+                    .Select(providerEvent => providerEvent.OrderId!.Value)
+                    .Distinct()
+                    .ToListAsync())
+                    .ToHashSet();
             IReadOnlyList<GetOrder> result = orders.Select(order =>
             {
                 return new GetOrder
@@ -229,6 +436,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
                     BillingAddress = order.BillingAddressSnapshot,
                     AdminNote = order.AdminNote,
                     Version = order.Version,
+                    RequiresPaymentAttention = ordersRequiringAttention.Contains(order.Id),
                     Lines = order.Lines.Select(line =>
                     {
                         return new GetOrderLine
@@ -247,7 +455,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
                     }),
                 };
             }).ToArray();
-            return Task.FromResult(result);
+            return result;
         }
 
         private async Task LogAsync(string action, Guid orderId, string summary, object metadata)
@@ -279,6 +487,14 @@ namespace BlazorShop.Infrastructure.Services.Admin
                 Payload = payload,
                 ResponseType = ServiceResponseType.Success,
             };
+        }
+
+        private static async Task<ServiceResponse<GetOrder>?> ValidateAsync<TRequest>(IValidator<TRequest> validator, TRequest request)
+        {
+            var result = await validator.ValidateAsync(request);
+            return result.IsValid
+                ? null
+                : Failure(string.Join("; ", result.Errors.Select(error => error.ErrorMessage).Distinct()), ServiceResponseType.ValidationError);
         }
 
         private static ServiceResponse<GetOrder> Failure(string message, ServiceResponseType responseType)

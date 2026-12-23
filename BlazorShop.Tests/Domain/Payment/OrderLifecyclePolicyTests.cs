@@ -116,6 +116,61 @@ namespace BlazorShop.Tests.Domain.Payment
             Assert.Equal(FulfillmentStatus.Delivered, order.FulfillmentStatus);
         }
 
+        [Theory]
+        [InlineData(OrderPaymentMethod.Stripe, OrderStatus.Pending)]
+        [InlineData(OrderPaymentMethod.BankTransfer, OrderStatus.Confirmed)]
+        public void CanCancel_AllowsUnpaidUnfulfilledCardAndBankTransferOrders(
+            OrderPaymentMethod method,
+            OrderStatus orderStatus)
+        {
+            var order = CreateOrder(method, OrderPaymentStatus.Pending);
+            order.OrderStatus = orderStatus;
+
+            Assert.True(OrderLifecyclePolicy.CanCancel(order, out var reason));
+            Assert.Null(reason);
+        }
+
+        [Theory]
+        [InlineData(OrderPaymentMethod.CashOnDelivery, OrderPaymentStatus.Pending, FulfillmentStatus.NotStarted, OrderStatus.Confirmed, "Cash-on-delivery")]
+        [InlineData(OrderPaymentMethod.Unknown, OrderPaymentStatus.Pending, FulfillmentStatus.NotStarted, OrderStatus.Pending, "payment method Unknown")]
+        [InlineData(OrderPaymentMethod.Stripe, OrderPaymentStatus.Paid, FulfillmentStatus.NotStarted, OrderStatus.Confirmed, "payment is Paid")]
+        [InlineData(OrderPaymentMethod.Stripe, OrderPaymentStatus.Failed, FulfillmentStatus.NotStarted, OrderStatus.Cancelled, "payment is Failed")]
+        [InlineData(OrderPaymentMethod.Stripe, OrderPaymentStatus.Cancelled, FulfillmentStatus.NotStarted, OrderStatus.Cancelled, "payment is Cancelled")]
+        [InlineData(OrderPaymentMethod.BankTransfer, OrderPaymentStatus.Pending, FulfillmentStatus.Shipped, OrderStatus.Confirmed, "Fulfillment is Shipped")]
+        [InlineData(OrderPaymentMethod.BankTransfer, OrderPaymentStatus.Pending, FulfillmentStatus.ReviewRequired, OrderStatus.Confirmed, "Fulfillment is ReviewRequired")]
+        [InlineData(OrderPaymentMethod.BankTransfer, OrderPaymentStatus.Pending, FulfillmentStatus.NotStarted, OrderStatus.Cancelled, "Cancelled state")]
+        [InlineData(OrderPaymentMethod.Stripe, OrderPaymentStatus.Pending, FulfillmentStatus.NotStarted, OrderStatus.Completed, "Completed state")]
+        public void CanCancel_RefusesEverythingElseWithAReason(
+            OrderPaymentMethod method,
+            OrderPaymentStatus paymentStatus,
+            FulfillmentStatus fulfillmentStatus,
+            OrderStatus orderStatus,
+            string expectedReason)
+        {
+            var order = CreateOrder(method, paymentStatus);
+            order.FulfillmentStatus = fulfillmentStatus;
+            order.OrderStatus = orderStatus;
+
+            Assert.False(OrderLifecyclePolicy.CanCancel(order, out var reason));
+            Assert.Contains(expectedReason, reason, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData(OrderStatus.Cancelled, OrderPaymentStatus.Cancelled, true)]
+        [InlineData(OrderStatus.Cancelled, OrderPaymentStatus.Failed, false)]
+        [InlineData(OrderStatus.Pending, OrderPaymentStatus.Cancelled, false)]
+        [InlineData(OrderStatus.Confirmed, OrderPaymentStatus.Pending, false)]
+        public void IsCancelled_RequiresBothOrderAndPaymentCancelled(
+            OrderStatus orderStatus,
+            OrderPaymentStatus paymentStatus,
+            bool expected)
+        {
+            var order = CreateOrder(OrderPaymentMethod.BankTransfer, paymentStatus);
+            order.OrderStatus = orderStatus;
+
+            Assert.Equal(expected, OrderLifecyclePolicy.IsCancelled(order));
+        }
+
         private static Order CreateOrder(OrderPaymentMethod method, OrderPaymentStatus paymentStatus) => new()
         {
             OrderStatus = OrderStatus.Confirmed,

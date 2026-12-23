@@ -29,6 +29,21 @@ namespace BlazorShop.Tests.Presentation.Admin
             Assert.DoesNotContain("PendingShipment", dashboardPage);
         }
 
+        [Fact]
+        public void AdminOrders_OffersCancelOnlyForEligibleOrders_BehindAnInlineConfirmation()
+        {
+            var page = ReadRepositoryFile(
+                "BlazorShop.Presentation/BlazorShop.Web/Pages/Admin/Orders.razor");
+
+            Assert.Contains("@if (CanCancel(_detailsOrder))", page);
+            Assert.Contains("string.Equals(order.PaymentStatus, \"Pending\", StringComparison.Ordinal)", page);
+            Assert.Contains("string.Equals(order.FulfillmentStatus, \"NotStarted\", StringComparison.Ordinal)", page);
+            Assert.Contains("@onclick=\"() => _confirmCancel = true\"", page);
+            Assert.Contains("@onclick=\"CancelOrderAsync\" disabled=\"@_isCancelling\"", page);
+            Assert.Contains("await LoadOrdersAsync(resetExpansion: false);", page);
+            Assert.DoesNotContain("confirm(", page);
+        }
+
         private static string ReadRepositoryFile(string relativePath)
         {
             return File.ReadAllText(Path.Combine(FindRepositoryRoot(), relativePath));

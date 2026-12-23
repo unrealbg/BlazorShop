@@ -14,8 +14,12 @@ Secure, HttpOnly refresh cookie. The response contract is unchanged.
 Successful administrative lock and deactivation revoke every unrevoked refresh
 token belonging to the target account, including independent browser sessions.
 Replacement links and hashed storage are preserved. Unlock and email confirmation
-do not reactivate revoked tokens; the user must log in again. Role and password
-changes retain their existing refresh behavior.
+do not reactivate revoked tokens; the user must log in again. Lock, deactivation,
+a role change and "require password change" also rotate the account security stamp,
+which invalidates existing access JWTs; a role change therefore requires a fresh
+sign-in. A password change revokes every other refresh family of the account and
+continues only the caller's presented session (see
+[atomic refresh rotation](atomic-refresh-rotation.md#family-bounds-security-stamp-binding-and-password-change)).
 
 ## Concurrent issuance and account updates
 
@@ -65,19 +69,45 @@ The main CI runs it on PostgreSQL 17. The PostgreSQL 16 job also includes the su
 alongside its existing archive regressions. Full CI still requires both consecutive
 27-scenario Playwright executions and the existing security/build/container gates.
 
-## Access JWT limitation and policy decisions
+## Access JWT invalidation
 
-This change does not revoke an already issued access JWT. Such tokens remain valid
-until their existing two-hour expiration, subject to normal signature, issuer,
-audience, lifetime and demo-session validation. Administrative lock prevents renewal
-and invalidates stored refresh sessions; it does not add a per-request account query
-to bearer validation.
+The original lockout change did not revoke issued access JWTs. Since the owner
+decision of 2026-12-17, bearer validation checks every access JWT against the
+account's current security stamp, lockout and (when required) email confirmation,
+using a 30-second per-instance cache keyed by demo session and user. Administrative
+lock, deactivation, role change and "require password change" rotate the stamp and
+evict the cache entry, so existing access JWTs are rejected immediately on that
+instance and within 30 seconds elsewhere. Unlock evicts the entry so a fresh sign-in
+works at once. Identity's own failed-password lockout does not rotate the stamp; its
+lockout is enforced from the cached state within the same 30 seconds. Access JWTs
+expire after `Runtime:Security:AccessTokenLifetimeMinutes` (default 15). See
+[atomic refresh rotation](atomic-refresh-rotation.md#access-jwt-lifetime-and-immediate-invalidation).
 
-Immediate access revocation requires a separately approved policy and design, such
-as checking an account/session version during bearer validation with an explicit
-cache invalidation and availability model. A shorter access-token lifetime alone
-reduces the window but does not provide immediate revocation. Global changes for
-role/password updates, logout, or security-stamp validation are outside this fix.
+## Required password change
+
+An administrator's "require password change" sets `RequirePasswordChange`, rotates the
+security stamp and revokes every session. At login the flag is checked only after the
+password was verified for a sign-in-eligible account (not locked out, confirmed when
+required). A wrong password, a locked-out or an unconfirmed account receives the normal
+response, so the flag is never disclosed. A flagged account receives HTTP 400 with
+`requiresPasswordChange: true` and a `passwordChangeTicket`, and no access token, refresh
+token or cookie.
+
+The ticket is a purpose-bound, time-limited Data Protection payload
+(`BlazorShop.Authentication.RequiredPasswordChange.v1`, 10 minutes) that binds the user id,
+the security-stamp hash at issuance and the demo scope. It is never logged and the Web
+client keeps it only in component memory. `POST /api/authentication/required-password-change`
+(anonymous, `AuthApi` rate limit, `no-store`) accepts the ticket with the current and new
+passwords. Under the account lock, in one transaction, it re-checks the flag, eligibility
+and stamp binding, changes the password (rotating the stamp), clears the flag and revokes
+every refresh token; it then evicts the validation cache and issues no session. Because the
+stamp rotates, a ticket works once. An expired, tampered, foreign-scope or stale ticket and a
+wrong current password all receive the same HTTP 400 and change nothing.
+
+Data Protection keys use the host default: in the production container that is
+`/root/.aspnet/DataProtection-Keys`, mounted from the `blazorshop-data-protection-keys`
+volume (`compose.production.yml`), so outstanding tickets survive a restart. Keys are not
+encrypted at rest by the application.
 
 ## Framework references
 

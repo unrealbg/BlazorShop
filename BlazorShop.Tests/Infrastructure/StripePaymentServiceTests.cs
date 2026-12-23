@@ -4,6 +4,7 @@ namespace BlazorShop.Tests.Infrastructure
 
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Infrastructure.Services;
+    using BlazorShop.Tests.TestUtilities;
 
     using Microsoft.Extensions.Logging;
 
@@ -93,6 +94,8 @@ namespace BlazorShop.Tests.Infrastructure
                 capturedOptions.PaymentIntentData.Metadata["payment_transaction_id"]);
             Assert.Equal(["card"], capturedOptions.PaymentMethodTypes);
             Assert.Equal("payment", capturedOptions.Mode);
+            // A version 2 snapshot has no expiry: Stripe keeps its default.
+            Assert.Null(capturedOptions.ExpiresAt);
             var lineItem = Assert.Single(capturedOptions.LineItems);
             Assert.Equal(3995, lineItem.PriceData.UnitAmount);
             Assert.Equal(2, lineItem.Quantity);
@@ -299,6 +302,51 @@ namespace BlazorShop.Tests.Infrastructure
             Assert.Equal(StripePaymentRecoveryOutcome.Unresolved, result.Outcome);
         }
 
+        [Fact]
+        public async Task Pay_WithVersion3Snapshot_SendsThePersistedExpiryVerbatim()
+        {
+            var sessionService = new Mock<IStripeCheckoutSessionService>();
+            SessionCreateOptions? capturedOptions = null;
+            sessionService
+                .Setup(service => service.CreateAsync(
+                    It.IsAny<SessionCreateOptions>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<SessionCreateOptions, string, CancellationToken>((options, _, _) => capturedOptions = options)
+                .ReturnsAsync(new Session { Id = "cs_test", Url = "https://checkout.stripe.com/session/test" });
+            var paymentService = CreatePaymentService(sessionService.Object, new Mock<ILogger<StripePaymentService>>().Object);
+            var expiresAt = new DateTime(2030, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+            var initialization = CreateInitialization(Guid.NewGuid(), Guid.NewGuid()) with
+            {
+                Version = 3,
+                ExpiresAtUtc = expiresAt,
+            };
+
+            var result = await paymentService.Pay(initialization, "provider-key");
+
+            Assert.True(result.Success);
+            Assert.Equal(expiresAt, capturedOptions!.ExpiresAt);
+        }
+
+        [Fact]
+        public async Task Demo_PayFailsDefinitivelyAndRecoverStaysUnresolved_WithoutCallingStripe()
+        {
+            var sessionService = new Mock<IStripeCheckoutSessionService>(MockBehavior.Strict);
+            var paymentService = CreatePaymentService(sessionService.Object, Mock.Of<ILogger<StripePaymentService>>(), demo: true);
+            var initialization = CreateInitialization(Guid.NewGuid(), Guid.NewGuid());
+
+            var payment = await paymentService.Pay(initialization, "provider-key");
+            var recovery = await paymentService.RecoverAsync(
+                new StripePaymentRecoveryRequest(initialization, "cs_recovery", "pi_recovery"));
+
+            Assert.False(payment.Success);
+            Assert.Equal(PaymentInitializationFailureKind.Definitive, payment.FailureKind);
+            Assert.Null(payment.RedirectUrl);
+            Assert.Contains("demo", payment.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(StripePaymentRecoveryOutcome.Unresolved, recovery.Outcome);
+            sessionService.VerifyNoOtherCalls();
+        }
+
         private static StripeCheckoutInitialization CreateInitialization(
             Guid orderId,
             Guid productId,
@@ -345,10 +393,12 @@ namespace BlazorShop.Tests.Infrastructure
 
         private static StripePaymentService CreatePaymentService(
             IStripeCheckoutSessionService sessionService,
-            ILogger<StripePaymentService> logger)
+            ILogger<StripePaymentService> logger,
+            bool demo = false)
         {
             return new StripePaymentService(
                 sessionService,
+                demo ? FakeDemoRequestContext.Demo : FakeDemoRequestContext.Store,
                 logger);
         }
     }

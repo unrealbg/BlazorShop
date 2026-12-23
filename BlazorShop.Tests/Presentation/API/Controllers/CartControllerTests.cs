@@ -20,7 +20,7 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
     public class CartControllerTests
     {
         [Fact]
-        public void Routes_ExposeAuthoritativeOrderHistoryWithoutLegacyHistoryEndpoints()
+        public void Routes_ExposeCustomerOrderHistoryWithoutLegacyHistoryOrAdminEndpoints()
         {
             var routeTemplates = typeof(CartController)
                 .GetMethods()
@@ -32,7 +32,11 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
 
             Assert.Contains("checkout", routeTemplates);
             Assert.Contains("user/orders", routeTemplates);
-            Assert.Contains("orders", routeTemplates);
+            // Admin order listing and fulfillment changes are served only by the paged, audited
+            // AdminOrdersController.
+            Assert.DoesNotContain("orders", routeTemplates);
+            Assert.DoesNotContain("orders/{orderId:guid}/tracking", routeTemplates);
+            Assert.DoesNotContain("orders/{orderId:guid}/shipping-status", routeTemplates);
             Assert.DoesNotContain("save-checkout", routeTemplates);
             Assert.DoesNotContain("order-items", routeTemplates);
             Assert.DoesNotContain("user/order-items", routeTemplates);
@@ -62,8 +66,7 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
                     new ServiceResponse<CheckoutResult>(true) { Payload = typedResult }));
             var controller = new CartController(
                 orchestrator.Object,
-                Mock.Of<IOrderQueryService>(),
-                Mock.Of<IOrderTrackingService>())
+                Mock.Of<IOrderQueryService>())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -99,8 +102,7 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
             var orchestrator = new Mock<ICheckoutOrchestrator>();
             var controller = new CartController(
                 orchestrator.Object,
-                Mock.Of<IOrderQueryService>(),
-                Mock.Of<IOrderTrackingService>())
+                Mock.Of<IOrderQueryService>())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -193,8 +195,7 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
         {
             return new CartController(
                 orchestrator,
-                Mock.Of<IOrderQueryService>(),
-                Mock.Of<IOrderTrackingService>())
+                Mock.Of<IOrderQueryService>())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -214,7 +215,6 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
         public async Task GetUserOrders_ReturnsOkEmptyCollection_WhenUserHasNoOrders()
         {
             var orderQueryService = new Mock<IOrderQueryService>();
-            var trackingService = new Mock<IOrderTrackingService>();
 
             orderQueryService
                 .Setup(service => service.GetOrdersForUserAsync("user-1"))
@@ -222,8 +222,7 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
 
             var controller = new CartController(
                 Mock.Of<ICheckoutOrchestrator>(),
-                orderQueryService.Object,
-                trackingService.Object)
+                orderQueryService.Object)
             {
                 ControllerContext = new ControllerContext
                 {
@@ -243,103 +242,6 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
             var okResult = Assert.IsType<OkObjectResult>(result);
             var payload = Assert.IsAssignableFrom<IEnumerable<GetOrder>>(okResult.Value);
             Assert.Empty(payload);
-        }
-
-        [Fact]
-        public async Task GetAllOrders_ReturnsOkEmptyCollection_WhenThereAreNoOrders()
-        {
-            var orderQueryService = new Mock<IOrderQueryService>();
-            var trackingService = new Mock<IOrderTrackingService>();
-
-            orderQueryService
-                .Setup(service => service.GetAllAsync())
-                .ReturnsAsync(Array.Empty<GetOrder>());
-
-            var controller = new CartController(
-                Mock.Of<ICheckoutOrchestrator>(),
-                orderQueryService.Object,
-                trackingService.Object);
-
-            var result = await controller.GetAllOrders();
-
-            var okResult = Assert.IsType<OkObjectResult>(result);
-            var payload = Assert.IsAssignableFrom<IEnumerable<GetOrder>>(okResult.Value);
-            Assert.Empty(payload);
-        }
-
-        [Fact]
-        public async Task UpdateTracking_ReturnsNotFound_WhenOrderDoesNotExist()
-        {
-            var orderQueryService = new Mock<IOrderQueryService>();
-            var trackingService = new Mock<IOrderTrackingService>();
-            trackingService
-                .Setup(service => service.UpdateTrackingDetailsAsync(
-                    It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OrderTrackingTransitionResult(OrderTrackingTransitionOutcome.NotFound));
-
-            var controller = new CartController(
-                Mock.Of<ICheckoutOrchestrator>(),
-                orderQueryService.Object,
-                trackingService.Object);
-
-            var result = await controller.UpdateTracking(Guid.NewGuid(), new UpdateTrackingRequest
-            {
-                Carrier = "UPS",
-                TrackingNumber = "1Z123",
-                TrackingUrl = "https://example.com/track",
-            });
-
-            Assert.IsType<NotFoundObjectResult>(result);
-        }
-
-        [Fact]
-        public async Task UpdateShippingStatus_ReturnsNoContent_WhenOrderExists()
-        {
-            var orderQueryService = new Mock<IOrderQueryService>();
-            var trackingService = new Mock<IOrderTrackingService>();
-            trackingService
-                .Setup(service => service.TransitionFulfillmentAsync(
-                    It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OrderTrackingTransitionResult(OrderTrackingTransitionOutcome.Applied));
-
-            var controller = new CartController(
-                Mock.Of<ICheckoutOrchestrator>(),
-                orderQueryService.Object,
-                trackingService.Object);
-
-            var result = await controller.UpdateShippingStatus(Guid.NewGuid(), new UpdateShippingStatusRequest
-            {
-                FulfillmentStatus = "Shipped",
-                ShippedOn = DateTime.UtcNow,
-            });
-
-            Assert.IsType<NoContentResult>(result);
-        }
-
-        [Theory]
-        [InlineData(OrderTrackingTransitionOutcome.ValidationError, StatusCodes.Status400BadRequest)]
-        [InlineData(OrderTrackingTransitionOutcome.NotFound, StatusCodes.Status404NotFound)]
-        [InlineData(OrderTrackingTransitionOutcome.Conflict, StatusCodes.Status409Conflict)]
-        public async Task UpdateShippingStatus_DistinguishesValidationNotFoundAndConflict(
-            OrderTrackingTransitionOutcome outcome,
-            int expectedStatusCode)
-        {
-            var trackingService = new Mock<IOrderTrackingService>();
-            trackingService
-                .Setup(service => service.TransitionFulfillmentAsync(
-                    It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new OrderTrackingTransitionResult(outcome, "Lifecycle failure"));
-            var controller = new CartController(
-                Mock.Of<ICheckoutOrchestrator>(),
-                Mock.Of<IOrderQueryService>(),
-                trackingService.Object);
-
-            var result = await controller.UpdateShippingStatus(
-                Guid.NewGuid(),
-                new UpdateShippingStatusRequest { FulfillmentStatus = "Shipped" });
-
-            var objectResult = Assert.IsAssignableFrom<ObjectResult>(result);
-            Assert.Equal(expectedStatusCode, objectResult.StatusCode);
         }
     }
 }

@@ -7,6 +7,7 @@
     using System.Threading.Tasks;
     using BlazorShop.Web.Shared;
     using BlazorShop.Web.Shared.Models;
+    using BlazorShop.Web.Shared.Models.Admin.Orders;
     using BlazorShop.Web.Shared.Models.Payment;
     using BlazorShop.Web.Shared.Models.Analytics;
     using BlazorShop.Web.Shared.Services.Contracts;
@@ -16,6 +17,9 @@
 
     public partial class Dashboard : ComponentBase, IAsyncDisposable
     {
+        private const int OrdersPageSize = 100;
+        private const string OrdersLoadError = "We couldn't load orders right now. Please try again.";
+
         private List<GetOrder> _orders = new();
         private bool _ordersLoading;
         private string? _ordersError;
@@ -56,6 +60,7 @@
 
         [Inject] private IAppJsInterop JsInterop { get; set; } = default!;
         [Inject] private IMetricsClient MetricsClient { get; set; } = default!;
+        [Inject] private IAdminOrderService AdminOrderService { get; set; } = default!;
 
         protected override async Task OnInitializedAsync()
         {
@@ -68,22 +73,32 @@
             _ordersLoading = true;
             _ordersError = null;
 
-            var client = await this.HttpClientHelper.GetPrivateClientAsync();
-            var api = new ApiCall { Client = client, Route = Constant.Cart.GetAllOrders, Type = Constant.ApiCallType.Get };
-            var http = await this.ApiCallHelper.ApiCallTypeCall<object>(api);
-            var ordersResult = await this.ApiCallHelper.GetQueryResult<IEnumerable<GetOrder>>(
-                http,
-                "We couldn't load orders right now. Please try again.");
+            // The dashboard totals cover every order, read page by page through the admin orders
+            // API (bounded pages, admin-only), newest first.
+            var loaded = new Dictionary<Guid, GetOrder>();
+            for (var pageNumber = 1; ; pageNumber++)
+            {
+                var pageResult = await this.AdminOrderService.GetAsync(new AdminOrderQuery { PageNumber = pageNumber, PageSize = OrdersPageSize });
+                if (this.QueryFailureNotifier.TryNotifyFailure(pageResult, "Orders", showToast: false))
+                {
+                    loaded.Clear();
+                    _ordersError = FeedbackMessageResolver.ResolveQueryFailure(pageResult, OrdersLoadError);
+                    break;
+                }
 
-            if (this.QueryFailureNotifier.TryNotifyFailure(ordersResult, "Orders", showToast: false))
-            {
-                _orders = new();
-                _ordersError = FeedbackMessageResolver.ResolveQueryFailure(ordersResult, "We couldn't load orders right now. Please try again.");
+                var page = pageResult.Data;
+                foreach (var order in page?.Items ?? [])
+                {
+                    loaded.TryAdd(order.Id, order);
+                }
+
+                if (page is null || page.Items.Count == 0 || pageNumber >= page.TotalPages)
+                {
+                    break;
+                }
             }
-            else
-            {
-                _orders = (ordersResult.Data ?? []).ToList();
-            }
+
+            _orders = loaded.Values.ToList();
 
             ComputeStats();
             ApplyFilters();
@@ -202,18 +217,26 @@
         private async Task SaveEditAsync()
         {
             if (_editOrder is null) return;
-            var client = await this.HttpClientHelper.GetPrivateClientAsync();
-            var tApi = new ApiCall { Client = client, Route = $"{Constant.Cart.GetAllOrders}/{_editOrder.Id}/tracking", Type = Constant.ApiCallType.Update, Model = new { Carrier = _carrier, TrackingNumber = _trackingNumber, TrackingUrl = _trackingUrl } };
-            var sApi = new ApiCall { Client = client, Route = $"{Constant.Cart.GetAllOrders}/{_editOrder.Id}/shipping-status", Type = Constant.ApiCallType.Update, Model = new { FulfillmentStatus = _shippingStatus } };
-
-            var tRes = await this.ApiCallHelper.ApiCallTypeCall<object>(tApi);
-            var sRes = await this.ApiCallHelper.ApiCallTypeCall<object>(sApi);
+            // Audited admin endpoints, as on the Orders page.
+            var tRes = await this.AdminOrderService.UpdateTrackingAsync(_editOrder.Id, new UpdateTrackingRequest { Carrier = _carrier, TrackingNumber = _trackingNumber, TrackingUrl = _trackingUrl });
+            var sRes = await this.AdminOrderService.UpdateShippingStatusAsync(_editOrder.Id, new UpdateShippingStatusRequest { FulfillmentStatus = _shippingStatus });
 
             _showEdit = false;
 
-            if (tRes.IsSuccessStatusCode && sRes.IsSuccessStatusCode)
+            if (tRes.Success && sRes.Success)
             {
                 this.ToastService.ShowSuccessToast("Saved");
+                await OnInitializedAsync();
+            }
+            else if (tRes.Success || sRes.Success)
+            {
+                // The two writes are separate: one may already be persisted. Say which part was
+                // saved and reload the authoritative order data instead of keeping stale rows.
+                var failed = tRes.Success ? sRes : tRes;
+                var detail = string.IsNullOrWhiteSpace(failed.Message) ? string.Empty : $" {failed.Message}";
+                this.ToastService.ShowWarningToast(tRes.Success
+                    ? $"Tracking saved, but the shipping status was not updated.{detail}"
+                    : $"Shipping status saved, but tracking was not updated.{detail}");
                 await OnInitializedAsync();
             }
             else

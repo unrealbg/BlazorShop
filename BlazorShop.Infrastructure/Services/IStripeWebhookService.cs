@@ -13,6 +13,7 @@ namespace BlazorShop.Infrastructure.Services
         Processed,
         Duplicate,
         Rejected,
+        RequiresAttention,
         Ignored,
         InvalidSignature,
         TransientFailure,

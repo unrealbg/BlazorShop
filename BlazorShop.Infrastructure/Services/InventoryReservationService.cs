@@ -1,21 +1,49 @@
 namespace BlazorShop.Infrastructure.Services
 {
+    using System.Buffers.Binary;
     using System.Data;
+    using System.Security.Cryptography;
+    using System.Text;
 
+    using BlazorShop.Application.Options;
+    using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities;
     using BlazorShop.Domain.Entities.Payment;
     using BlazorShop.Infrastructure.Data;
 
     using Microsoft.EntityFrameworkCore;
+    using Microsoft.Extensions.Options;
 
     public sealed class InventoryReservationService : IInventoryReservationService
     {
+        private const string OpenStripeCheckoutLockPrefix = "blazorshop:stripe-open-checkout-cap:";
+
+        // An unresolved pending card order stops counting this long after its Session expired,
+        // so a lost expiry webhook cannot lock a customer out of card payments indefinitely.
+        private static readonly TimeSpan OpenStripeCheckoutWindowMargin = TimeSpan.FromMinutes(15);
+
         private readonly IDbContextFactory<AppDbContext> _contextFactory;
+        private readonly int _maxOpenStripeCheckoutsPerUser;
+        private readonly TimeSpan _openStripeCheckoutWindow;
+        private readonly IDemoRequestContext? _demoRequestContext;
 
         public InventoryReservationService(IDbContextFactory<AppDbContext> contextFactory)
+            : this(contextFactory, Options.Create(new CommerceOptions()), Options.Create(new StripeOptions()), null)
+        {
+        }
+
+        public InventoryReservationService(
+            IDbContextFactory<AppDbContext> contextFactory,
+            IOptions<CommerceOptions> commerceOptions,
+            IOptions<StripeOptions> stripeOptions,
+            IDemoRequestContext? demoRequestContext)
         {
             _contextFactory = contextFactory;
+            _maxOpenStripeCheckoutsPerUser = commerceOptions.Value.MaxOpenStripeCheckoutsPerUser;
+            _openStripeCheckoutWindow = TimeSpan.FromMinutes(stripeOptions.Value.CheckoutSessionLifetimeMinutes)
+                + OpenStripeCheckoutWindowMargin;
+            _demoRequestContext = demoRequestContext;
         }
 
         public InventoryReservationService(AppDbContext db)
@@ -132,6 +160,20 @@ namespace BlazorShop.Infrastructure.Services
                             : new InventoryReservationResult(
                                 false,
                                 "The order exists, but its inventory reservation could not be verified."),
+                        cancellationToken);
+                }
+
+                // Only a new card order is capped: an existing order (an idempotent replay or a
+                // resumed checkout) returned above and is never blocked.
+                if (order.PaymentMethod == OrderPaymentMethod.Stripe
+                    && !await HasOpenStripeCheckoutCapacityAsync(db, order.UserId, cancellationToken))
+                {
+                    return await RollBackAsync(
+                        db,
+                        transaction,
+                        new InventoryReservationResult(
+                            false,
+                            $"You already have {_maxOpenStripeCheckoutsPerUser} card payments awaiting completion. Complete one of them, or try again after it expires."),
                         cancellationToken);
                 }
 
@@ -463,6 +505,45 @@ namespace BlazorShop.Infrastructure.Services
             await transaction.RollbackAsync(cancellationToken);
             db.ChangeTracker.Clear();
             return result;
+        }
+
+        /// <summary>
+        /// Deterministic advisory-lock key for one customer's card checkouts, scoped by demo
+        /// workspace so demo sessions never contend with each other or with the normal store.
+        /// </summary>
+        public static long OpenStripeCheckoutLockKey(string demoScope, string userId)
+        {
+            ArgumentNullException.ThrowIfNull(demoScope);
+            ArgumentNullException.ThrowIfNull(userId);
+            var digest = SHA256.HashData(Encoding.UTF8.GetBytes($"{OpenStripeCheckoutLockPrefix}{demoScope}:{userId}"));
+            return BinaryPrimitives.ReadInt64BigEndian(digest);
+        }
+
+        private async Task<bool> HasOpenStripeCheckoutCapacityAsync(
+            AppDbContext db,
+            string userId,
+            CancellationToken cancellationToken)
+        {
+            if (db.Database.IsNpgsql())
+            {
+                // Held until this transaction ends, so concurrent checkouts of one customer with
+                // different idempotency keys count and insert one at a time.
+                var demoScope = _demoRequestContext is { IsDemo: true } ? _demoRequestContext.SessionId ?? string.Empty : string.Empty;
+                var lockKey = OpenStripeCheckoutLockKey(demoScope, userId);
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockKey})", cancellationToken);
+            }
+
+            // Served by the (UserId, CreatedOn) index.
+            var countFrom = DateTime.UtcNow - _openStripeCheckoutWindow;
+            var openCheckouts = await db.Orders
+                .AsNoTracking()
+                .CountAsync(
+                    existing => existing.UserId == userId
+                        && existing.PaymentMethod == OrderPaymentMethod.Stripe
+                        && existing.PaymentStatus == OrderPaymentStatus.Pending
+                        && existing.CreatedOn >= countFrom,
+                    cancellationToken);
+            return openCheckouts < _maxOpenStripeCheckoutsPerUser;
         }
 
         private static IDbContextFactory<AppDbContext> CreateFactory(AppDbContext db)

@@ -9,6 +9,7 @@ namespace BlazorShop.API
     using BlazorShop.API.HealthChecks;
     using BlazorShop.API.Demo;
     using BlazorShop.API.Options;
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.API.SessionObservation;
     using BlazorShop.Application;
     using BlazorShop.Application.Options;
@@ -94,9 +95,15 @@ namespace BlazorShop.API
                 .Validate(
                     options => !string.IsNullOrWhiteSpace(options.Security.RefreshTokenCookieName)
                         && IsValidSameSiteMode(options.Security.RefreshTokenCookieSameSite)
-                        && options.Security.RefreshTokenLifetimeDays > 0,
+                        && options.Security.RefreshTokenLifetimeDays > 0
+                        && options.Security.RefreshTokenFamilyLifetimeDays > 0
+                        && options.Security.RefreshTokenFamilyLifetimeDays >= options.Security.RefreshTokenLifetimeDays,
                     $"{ApiRuntimeOptions.SectionName}:Security refresh token cookie settings are invalid.")
+                .Validate(
+                    options => options.Security.AccessTokenLifetimeMinutes is > 0 and <= 120,
+                    $"{ApiRuntimeOptions.SectionName}:Security:AccessTokenLifetimeMinutes must be between 1 and 120.")
                 .ValidateOnStart();
+            builder.Services.AddUserRateLimiting();
 
             builder.Services.AddControllers().AddJsonOptions(opt =>
                 opt.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
@@ -281,14 +288,11 @@ namespace BlazorShop.API
         private static void ConfigureRateLimiter(RateLimiterOptions options, PublicApiRateLimitingOptions rateLimitOptions)
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.OnRejected = async (context, cancellationToken) =>
-            {
-                context.HttpContext.Response.ContentType = "application/json";
-
-                await context.HttpContext.Response.WriteAsync(
-                    JsonSerializer.Serialize(new { message = "Too many requests. Please try again later." }),
-                    cancellationToken);
-            };
+            options.OnRejected = (context, cancellationToken) => new ValueTask(
+                RateLimitRejectionResponse.WriteAsync(
+                    context.HttpContext,
+                    RateLimitRejectionResponse.GetRetryAfter(context.Lease),
+                    cancellationToken));
 
             options.AddPolicy(PublicApiRateLimitPolicyName, httpContext => CreateIpRateLimitPartition(httpContext, rateLimitOptions.PermitLimit, rateLimitOptions.WindowSeconds, rateLimitOptions.QueueLimit));
             options.AddPolicy(AuthApiRateLimitPolicyName, httpContext => CreateIpRateLimitPartition(httpContext, rateLimitOptions.Auth.PermitLimit, rateLimitOptions.Auth.WindowSeconds, rateLimitOptions.Auth.QueueLimit));
@@ -382,6 +386,15 @@ namespace BlazorShop.API
                 runtimeOptions.RateLimiting.Auth.PermitLimit,
                 runtimeOptions.RateLimiting.Auth.WindowSeconds);
             Log.Logger.Information(
+                "User rate limiting enabled: {Enabled} (checkout: {CheckoutLimit} / {CheckoutWindow}s, credential: {CredentialLimit} / {CredentialWindow}s, upload: {UploadLimit} / {UploadWindow}s)",
+                runtimeOptions.RateLimiting.Enabled,
+                runtimeOptions.RateLimiting.User.Checkout.PermitLimit,
+                runtimeOptions.RateLimiting.User.Checkout.WindowSeconds,
+                runtimeOptions.RateLimiting.User.Credential.PermitLimit,
+                runtimeOptions.RateLimiting.User.Credential.WindowSeconds,
+                runtimeOptions.RateLimiting.User.Upload.PermitLimit,
+                runtimeOptions.RateLimiting.User.Upload.WindowSeconds);
+            Log.Logger.Information(
                 "Health endpoints exposed: {Exposed}, ready path: {ReadyPath}, live path: {LivePath}",
                 app.Environment.IsDevelopment() || runtimeOptions.Health.ExposeInProduction,
                 runtimeOptions.Health.ReadyPath,
@@ -399,8 +412,12 @@ namespace BlazorShop.API
                 "Refresh token cookie same-site mode: {SameSiteMode}",
                 runtimeOptions.Security.RefreshTokenCookieSameSite);
             Log.Logger.Information(
-                "Refresh token lifetime: {RefreshTokenLifetimeDays} days",
-                runtimeOptions.Security.RefreshTokenLifetimeDays);
+                "Refresh token lifetime: {RefreshTokenLifetimeDays} days (absolute family lifetime: {RefreshTokenFamilyLifetimeDays} days)",
+                runtimeOptions.Security.RefreshTokenLifetimeDays,
+                runtimeOptions.Security.RefreshTokenFamilyLifetimeDays);
+            Log.Logger.Information(
+                "Access token lifetime: {AccessTokenLifetimeMinutes} minutes",
+                runtimeOptions.Security.AccessTokenLifetimeMinutes);
         }
 
         private static StaticFileOptions CreateUploadsStaticFileOptions(string uploadsPath)

@@ -1,11 +1,11 @@
 namespace BlazorShop.Tests.Presentation.API.Controllers
 {
     using BlazorShop.API.Controllers;
+    using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Payment;
 
-    using Microsoft.AspNetCore.Http;
     using Microsoft.AspNetCore.Mvc;
-    using Microsoft.Extensions.Options;
+    using Microsoft.AspNetCore.Mvc.Routing;
 
     using Moq;
 
@@ -14,40 +14,30 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
     public class PaymentControllerTests
     {
         [Fact]
-        public async Task CapturePayPal_WhenCaptureFails_RedirectsToCancelPage()
+        public void Routes_ExposeOnlyPaymentMethods_WithoutThePayPalCaptureStub()
         {
-            var paymentMethodService = new Mock<IPaymentMethodService>();
-            var payPalPaymentService = new Mock<IPayPalPaymentService>();
-            payPalPaymentService
-                .Setup(service => service.CaptureAsync("demo-token"))
-                .ReturnsAsync(false);
+            var routeTemplates = typeof(PaymentController)
+                .GetMethods()
+                .SelectMany(method => method.GetCustomAttributes(typeof(HttpMethodAttribute), inherit: true))
+                .Cast<HttpMethodAttribute>()
+                .Select(attribute => attribute.Template)
+                .ToArray();
 
-            var controller = CreateController(paymentMethodService.Object, payPalPaymentService.Object);
-
-            var result = await controller.CapturePayPal("demo-token");
-
-            var redirect = Assert.IsType<RedirectResult>(result);
-            Assert.Equal("https://shop.example.com/payment-cancel", redirect.Url);
+            Assert.Equal("methods", Assert.Single(routeTemplates));
         }
 
-        private static PaymentController CreateController(
-            IPaymentMethodService paymentMethodService,
-            IPayPalPaymentService payPalPaymentService)
+        [Fact]
+        public async Task GetPaymentMethods_ReturnsTheSupportedMethods()
         {
-            var controller = new PaymentController(
-                paymentMethodService,
-                payPalPaymentService,
-                Options.Create(new BlazorShop.Application.Options.ClientAppOptions
-                {
-                    BaseUrl = "https://shop.example.com"
-                }));
+            var methods = new[] { new GetPaymentMethod { Id = Guid.NewGuid(), Name = "Credit Card" } };
+            var paymentMethodService = new Mock<IPaymentMethodService>();
+            paymentMethodService.Setup(service => service.GetPaymentMethodsAsync()).ReturnsAsync(methods);
+            var controller = new PaymentController(paymentMethodService.Object);
 
-            controller.ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext(),
-            };
+            var result = await controller.GetPaymentMethods();
 
-            return controller;
+            var ok = Assert.IsType<OkObjectResult>(result.Result);
+            Assert.Same(methods, ok.Value);
         }
     }
 }

@@ -29,7 +29,7 @@ namespace BlazorShop.Tests.Presentation.Authentication
         }
 
         [Theory]
-        [InlineData("BlazorShop.Presentation/BlazorShop.Web/Authentication/Components/Login.razor", 1)]
+        [InlineData("BlazorShop.Presentation/BlazorShop.Web/Authentication/Components/Login.razor", 2)]
         [InlineData("BlazorShop.Presentation/BlazorShop.Web/Authentication/Components/Register.razor", 1)]
         [InlineData("BlazorShop.Presentation/BlazorShop.Web/Pages/Admin/Products.razor", 2)]
         [InlineData("BlazorShop.Presentation/BlazorShop.Web/Pages/Admin/Categories.razor", 2)]

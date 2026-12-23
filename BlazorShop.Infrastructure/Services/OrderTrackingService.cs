@@ -1,5 +1,9 @@
 namespace BlazorShop.Infrastructure.Services
 {
+    using System.Net;
+
+    using BlazorShop.Domain.Common;
+    using BlazorShop.Domain.Constants;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities.Payment;
@@ -9,6 +13,9 @@ namespace BlazorShop.Infrastructure.Services
 
     public class OrderTrackingService : IOrderTrackingService
     {
+        public const string UnresolvedPaymentAttentionMessage =
+            "This order has an unresolved payment discrepancy reported by Stripe. Review and resolve it under payment events before fulfilling the order.";
+
         private readonly AppDbContext _db;
         private readonly IEmailService _email;
 
@@ -39,6 +46,12 @@ namespace BlazorShop.Infrastructure.Services
             string trackingUrl,
             CancellationToken cancellationToken = default)
         {
+            var validationError = ValidateTrackingDetails(carrier, trackingNumber, trackingUrl);
+            if (validationError is not null)
+            {
+                return new(OrderTrackingTransitionOutcome.ValidationError, validationError);
+            }
+
             var order = await LoadCurrentOrderAsync(orderId, cancellationToken);
             if (order is null)
             {
@@ -55,6 +68,11 @@ namespace BlazorShop.Infrastructure.Services
             if (!OrderLifecyclePolicy.CanFulfill(order, out var reason))
             {
                 return new(OrderTrackingTransitionOutcome.Conflict, reason);
+            }
+
+            if (await HasUnresolvedPaymentAttentionAsync(order.Id, cancellationToken))
+            {
+                return new(OrderTrackingTransitionOutcome.Conflict, UnresolvedPaymentAttentionMessage);
             }
 
             order.ShippingCarrier = carrier;
@@ -74,11 +92,11 @@ namespace BlazorShop.Infrastructure.Services
             await NotifyAsync(
                 order.CustomerEmailSnapshot,
                 "Tracking updated",
-                $@"<p>Your order <b>{order.Reference}</b> tracking details were updated.</p>
+                $@"<p>Your order <b>{WebUtility.HtmlEncode(order.Reference)}</b> tracking details were updated.</p>
 <ul>
-<li>Carrier: <b>{carrier}</b></li>
-<li>Tracking Number: <b>{trackingNumber}</b></li>
-<li>Tracking URL: <a href=""{trackingUrl}"">{trackingUrl}</a></li>
+<li>Carrier: <b>{WebUtility.HtmlEncode(carrier)}</b></li>
+<li>Tracking Number: <b>{WebUtility.HtmlEncode(trackingNumber)}</b></li>
+<li>Tracking URL: <a href=""{WebUtility.HtmlEncode(trackingUrl)}"">{WebUtility.HtmlEncode(trackingUrl)}</a></li>
 </ul>");
             return new(OrderTrackingTransitionOutcome.Applied);
         }
@@ -123,6 +141,11 @@ namespace BlazorShop.Infrastructure.Services
             if (!OrderLifecyclePolicy.CanFulfill(order, out var reason))
             {
                 return new(OrderTrackingTransitionOutcome.Conflict, reason);
+            }
+
+            if (await HasUnresolvedPaymentAttentionAsync(order.Id, cancellationToken))
+            {
+                return new(OrderTrackingTransitionOutcome.Conflict, UnresolvedPaymentAttentionMessage);
             }
 
             if (!OrderLifecyclePolicy.CanTransitionFulfillment(order, target, out _))
@@ -190,6 +213,39 @@ namespace BlazorShop.Infrastructure.Services
                 $"<p>Your order <b>{order.Reference}</b> fulfillment status changed to <b>{target}</b>.</p>");
             return new(OrderTrackingTransitionOutcome.Applied);
         }
+
+        // Defense in depth for callers that bypass the request validator: trackingUrl lands in hrefs
+        // (account/admin pages and the notification email), so only absolute http(s) URLs are stored.
+        private static string? ValidateTrackingDetails(string? carrier, string? trackingNumber, string? trackingUrl)
+        {
+            if (carrier?.Length > OrderConstraints.ShippingCarrierMaxLength)
+            {
+                return $"Carrier must be {OrderConstraints.ShippingCarrierMaxLength} characters or fewer.";
+            }
+
+            if (trackingNumber?.Length > OrderConstraints.TrackingNumberMaxLength)
+            {
+                return $"Tracking number must be {OrderConstraints.TrackingNumberMaxLength} characters or fewer.";
+            }
+
+            if (!string.IsNullOrEmpty(trackingUrl) && !SafeHttpUrl.IsSafe(trackingUrl))
+            {
+                return "Tracking URL must be an absolute http or https URL.";
+            }
+
+            return null;
+        }
+
+        // A contradictory Stripe payment (e.g. a failure after the order was treated as paid)
+        // blocks fulfillment until an operator resolves it.
+        private Task<bool> HasUnresolvedPaymentAttentionAsync(Guid orderId, CancellationToken cancellationToken) =>
+            _db.PaymentProviderEvents
+                .AsNoTracking()
+                .AnyAsync(
+                    providerEvent => providerEvent.OrderId == orderId
+                        && providerEvent.ProcessingOutcome == PaymentProviderEventOutcome.RequiresAttention
+                        && providerEvent.ResolvedOn == null,
+                    cancellationToken);
 
         private async Task NotifyAsync(string? email, string subject, string body)
         {

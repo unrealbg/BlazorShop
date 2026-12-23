@@ -1,0 +1,139 @@
+@page "/confirm-email-change"
+@layout AccessLayout
+@implements IDisposable
+@inject BlazorShop.Web.Authentication.Providers.IAuthenticatedClientStateCleaner AuthenticatedClientStateCleaner
+@inject BlazorShop.Web.Authentication.Providers.IAuthenticationStateNotifier AuthenticationStateNotifier
+@inject BlazorShop.Web.Authentication.Providers.IAuthenticationSessionCoordinator SessionCoordinator
+@inject BlazorShop.Web.Authentication.Providers.EmailChangeConfirmationState ConfirmationState
+
+<PageTitle>Confirm email change | BlazorShop</PageTitle>
+<HeadContent>
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex,nofollow" />
+</HeadContent>
+
+<section class="v2-auth-card v2-confirmation" aria-labelledby="email-change-title" aria-busy="@_isLoading">
+    <p class="v2-eyebrow">Account security</p>
+    <div class="v2-confirmation-icon" aria-hidden="true">@(_isLoading ? "…" : _isSuccess ? "✓" : "!")</div>
+    <h1 id="email-change-title">Confirm email change</h1>
+    @if (_isLoading)
+    {
+        <p class="v2-muted" role="status">Confirming your new email address...</p>
+    }
+    else if (_isSuccess)
+    {
+        <div class="v2-notice v2-notice-success" role="status">Your sign-in email was changed. Every signed-in session has ended.</div>
+        <p class="v2-muted">Sign in with <strong class="break-all">@_newEmail</strong>.</p>
+        <a href="/authentication/login/account" class="bs-button bs-button-primary v2-full" @onclick="ConfirmationState.Clear">Go to Login</a>
+    }
+    else
+    {
+        <div class="v2-notice v2-notice-error" role="status">@InvalidLinkMessage</div>
+        <a href="/authentication/login/account" class="bs-button bs-button-primary v2-full" @onclick="ConfirmationState.Clear">Go to Login</a>
+    }
+</section>
+
+@code {
+    private const string PagePath = "confirm-email-change";
+    private const string InvalidLinkMessage =
+        "This email change link is invalid or has expired. Sign in and request a new email change from your account settings.";
+
+    private bool _started;
+    private bool _isLoading = true;
+    private bool _isSuccess;
+    private string? _newEmail;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // One confirmation per page instance: the link is single use.
+        if (_started)
+        {
+            return;
+        }
+
+        _started = true;
+        NavigationManager.LocationChanged += OnLocationChanged;
+        var currentUri = NavigationManager.Uri;
+        var hasLink = EmailChangeConfirmationModel.TryParseFragment(currentUri, out var link);
+
+        // The fragment carries a single-use credential: drop it from the address bar and this
+        // history entry (history.replaceState through the router) before anything else runs.
+        // A new link attempt never shows the outcome of an earlier one.
+        var fragmentStart = currentUri.IndexOf('#');
+        if (fragmentStart >= 0)
+        {
+            ConfirmationState.Clear();
+            NavigationManager.NavigateTo(currentUri[..fragmentStart], new NavigationOptions { ReplaceHistoryEntry = true });
+        }
+
+        if (!hasLink)
+        {
+            // The sign-out after a successful confirmation changes the authentication state, and
+            // AuthorizeRouteView renders this page again without the (scrubbed) fragment.
+            if (ConfirmationState.ConfirmedEmail is { } confirmedEmail)
+            {
+                _newEmail = confirmedEmail;
+                _isSuccess = true;
+            }
+
+            _isLoading = false;
+            return;
+        }
+
+        try
+        {
+            var response = await AuthenticationService.ConfirmEmailChangeAsync(link);
+            if (response.Success)
+            {
+                _newEmail = link.NewEmail;
+                _isSuccess = true;
+
+                // Before the sign-out: an instance rendered again by it reads this outcome.
+                ConfirmationState.SetConfirmed(link.NewEmail);
+                await SignOutLocallyAsync();
+            }
+        }
+        catch (Exception)
+        {
+            // Shown as the generic invalid-link message; the token is never surfaced.
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    // The API ended every session of the account. Same sign-out as the Logout page: drop this
+    // browser's token and state, then let the coordinator tell the other tabs and clear the
+    // (already revoked) refresh cookie. Best effort: the change itself is already committed.
+    private async Task SignOutLocallyAsync()
+    {
+        try
+        {
+            await TokenService.RemoveJwtTokenAsync(Constant.TokenStorage.Key);
+            await AuthenticatedClientStateCleaner.ClearAsync();
+            await SessionCoordinator.RunAsync("logout", async () => await AuthenticationService.Logout());
+        }
+        catch (Exception)
+        {
+            // Local cleanup must not turn a committed change into an error page.
+        }
+        finally
+        {
+            AuthenticationStateNotifier.NotifyAuthenticationState();
+        }
+    }
+
+    // Leaving the page ends the outcome, so a later visit without a link shows the invalid
+    // message. Not cleared on dispose: the re-render after the sign-out disposes this instance.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var path = NavigationManager.ToBaseRelativePath(args.Location).Split('#', '?')[0];
+        if (!string.Equals(path, PagePath, StringComparison.OrdinalIgnoreCase))
+        {
+            ConfirmationState.Clear();
+        }
+    }
+
+    public void Dispose() => NavigationManager.LocationChanged -= OnLocationChanged;
+}

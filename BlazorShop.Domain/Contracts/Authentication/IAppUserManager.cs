@@ -30,7 +30,20 @@
 
         Task<bool> ConfirmEmailAsync(AppUser user, string token);
 
-        Task<bool> UpdateUserAsync(string userId, string fullName, string email, string? phoneNumber);
+        /// <summary>Updates the profile fields only; the sign-in email and user name never change here.</summary>
+        Task<bool> UpdateUserAsync(string userId, string fullName, string? phoneNumber);
+
+        /// <summary>Whether another account already uses <paramref name="email"/> as its email or user name.</summary>
+        Task<bool> IsEmailInUseAsync(string email, string exceptUserId);
+
+        Task<string> GenerateChangeEmailTokenAsync(AppUser user, string newEmail);
+
+        /// <summary>
+        /// Verifies the change-email token, then sets the confirmed email and the matching user
+        /// name (each rotates the security stamp). Run it inside the caller's transaction: a
+        /// failure of the second step must roll back the first.
+        /// </summary>
+        Task<bool> ChangeEmailAndUserNameAsync(AppUser user, string newEmail, string token);
 
     }
 }

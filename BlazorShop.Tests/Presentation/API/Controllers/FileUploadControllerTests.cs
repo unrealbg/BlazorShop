@@ -2,6 +2,8 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
 {
     using BlazorShop.API.Controllers;
     using BlazorShop.Application.DTOs;
+    using BlazorShop.Application.Services.Contracts.Demo;
+    using BlazorShop.Tests.TestUtilities;
 
     using Microsoft.AspNetCore.Hosting;
     using Microsoft.AspNetCore.Http;
@@ -90,9 +92,44 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
             }
         }
 
-        private static FileUploadController CreateController(string contentRootPath)
+        [Theory]
+        [InlineData("session-1")]
+        [InlineData(null)]
+        [InlineData(" ")]
+        public async Task UploadFile_InDemo_NeverWritesToTheSharedUploadsRoot(string? sessionId)
         {
-            var controller = new FileUploadController(new TestWebHostEnvironment { ContentRootPath = contentRootPath })
+            var contentRootPath = CreateTempDirectory();
+            await using var fileStream = new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02, 0x03, 0x04]);
+
+            try
+            {
+                var controller = CreateController(contentRootPath, new FakeDemoRequestContext(sessionId, isDemo: true));
+                var file = CreateFormFile(fileStream, "image/png", "avatar.png");
+
+                var result = await controller.UploadFile(new FileUploadController.ImageUploadForm { File = file });
+
+                var saved = Directory.GetFiles(contentRootPath, "*", SearchOption.AllDirectories);
+                if (string.IsNullOrWhiteSpace(sessionId))
+                {
+                    var rejected = Assert.IsType<FileUploadResponse>(Assert.IsType<BadRequestObjectResult>(result).Value);
+                    Assert.False(rejected.Success);
+                    Assert.Empty(saved);
+                }
+                else
+                {
+                    Assert.IsType<OkObjectResult>(result);
+                    Assert.Equal(Path.Combine(contentRootPath, "uploads", "demo", sessionId), Path.GetDirectoryName(Assert.Single(saved)));
+                }
+            }
+            finally
+            {
+                DeleteDirectory(contentRootPath);
+            }
+        }
+
+        private static FileUploadController CreateController(string contentRootPath, IDemoRequestContext? demoContext = null)
+        {
+            var controller = new FileUploadController(new TestWebHostEnvironment { ContentRootPath = contentRootPath }, demoContext)
             {
                 ControllerContext = new ControllerContext
                 {

@@ -46,10 +46,12 @@ namespace BlazorShop.Web
             builder.Services.AddScoped<IAdminAuditService, AdminAuditService>();
             builder.Services.AddScoped<IAdminInventoryService, AdminInventoryService>();
             builder.Services.AddScoped<IAdminOrderService, AdminOrderService>();
+            builder.Services.AddScoped<IAdminPaymentEventService, AdminPaymentEventService>();
             builder.Services.AddSingleton<IAuthenticationService, AuthenticationService>();
             builder.Services.AddSingleton<AuthenticationStateProvider, CustomAuthStateProvider>();
             builder.Services.AddSingleton<IAuthenticationStateNotifier, AuthenticationStateNotifier>();
             builder.Services.AddSingleton<IAuthenticatedClientStateCleaner, AuthenticatedClientStateCleaner>();
+            builder.Services.AddSingleton<EmailChangeConfirmationState>();
             builder.Services.AddBrowserSessionCoordination();
             builder.Services.AddScoped<IAuthenticationSessionBootstrapper, AuthenticationSessionBootstrapper>();
             builder.Services.AddScoped<IAuthenticationSessionEventPublisher, AuthenticationSessionEventPublisher>();

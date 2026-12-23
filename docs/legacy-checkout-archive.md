@@ -9,7 +9,7 @@ Issue #95 removes `CheckoutOrderItems` as an active persistence and order-histor
 | `OrderItem`, `ICart`, `CartRepository`, application `ICartService`/`CartService` | Removed from the runtime domain, application, persistence, and dependency-injection graph. |
 | `CreateOrderItem`, `GetOrderItem`, and their mapping | Removed. |
 | `POST /api/Cart/save-checkout` | Removed without redirecting it to the authoritative checkout orchestrator. The incomplete legacy request cannot create an order, reservation, payment, or history row. |
-| `GET /api/Cart/order-items`, `GET /api/Cart/user/order-items` | Removed. Customer and admin history continue through `GET /api/Cart/user/orders` and `GET /api/Cart/orders`. |
+| `GET /api/Cart/order-items`, `GET /api/Cart/user/order-items` | Removed. Customer history continues through `GET /api/Cart/user/orders`; admin history uses the paged `GET /api/admin/orders` (the unpaged `GET /api/Cart/orders` was removed later). |
 | Browser `CartService`, cart cookie, and checkout attempt storage | Retained because they serve the current authoritative checkout flow, not legacy history persistence. |
 | Earlier EF migrations and their designer metadata | Retained unchanged as immutable migration history. |
 | `DatabaseMigrationBootstrapper` initial-schema table metadata | Retained only to recognize the supported pre-EF-history initial schema safely. It is not a current runtime dependency. |

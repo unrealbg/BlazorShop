@@ -11,6 +11,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities.Payment;
     using BlazorShop.Testing;
+    using BlazorShop.Tests.TestUtilities;
     using Microsoft.Extensions.Options;
     using Moq;
     using Xunit;
@@ -30,7 +31,8 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 _paymentMethodMock.Object,
                 _mapperMock.Object,
                 Options.Create(new StripeOptions { Enabled = true }),
-                Options.Create(SyntheticBankTransfer.CreateSettings()));
+                Options.Create(SyntheticBankTransfer.CreateSettings()),
+                FakeDemoRequestContext.Store);
         }
 
         [Theory]
@@ -70,13 +72,42 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 .Returns((object methods) => ((IEnumerable<PaymentMethod>)methods)
                     .Select(method => new GetPaymentMethod { Id = method.Id, Name = method.Name }));
             var service = new PaymentMethodService(_paymentMethodMock.Object, _mapperMock.Object,
-                Options.Create(new StripeOptions { Enabled = true }), Options.Create(settings));
+                Options.Create(new StripeOptions { Enabled = true }), Options.Create(settings), FakeDemoRequestContext.Store);
 
             var result = (await service.GetPaymentMethodsAsync()).ToArray();
 
             Assert.Equal(2, result.Length);
             Assert.Contains(result, method => method.Id == PaymentMethodIds.CashOnDelivery);
             Assert.Contains(result, method => method.Id == PaymentMethodIds.CreditCard);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task CardIsOfferedOnlyOutsideDemo_EvenWhenStripeIsEnabled(bool demo)
+        {
+            _paymentMethodMock.Setup(repository => repository.GetPaymentMethodsAsync()).ReturnsAsync([
+                new PaymentMethod { Id = PaymentMethodIds.CreditCard, Name = "Renamed card label" },
+                new PaymentMethod { Id = Guid.NewGuid(), Name = "Credit Card" },
+                new PaymentMethod { Id = PaymentMethodIds.CashOnDelivery, Name = "Cash on Delivery" },
+                new PaymentMethod { Id = PaymentMethodIds.BankTransfer, Name = "Bank Transfer" },
+            ]);
+            _mapperMock.Setup(mapper => mapper.Map<IEnumerable<GetPaymentMethod>>(It.IsAny<object>()))
+                .Returns((object methods) => ((IEnumerable<PaymentMethod>)methods)
+                    .Select(method => new GetPaymentMethod { Id = method.Id, Name = method.Name }));
+            var service = new PaymentMethodService(
+                _paymentMethodMock.Object,
+                _mapperMock.Object,
+                Options.Create(new StripeOptions { Enabled = true }),
+                Options.Create(SyntheticBankTransfer.CreateSettings()),
+                demo ? FakeDemoRequestContext.Demo : FakeDemoRequestContext.Store);
+
+            var result = (await service.GetPaymentMethodsAsync()).ToArray();
+
+            Assert.Equal(demo ? 2 : 4, result.Length);
+            Assert.Equal(!demo, result.Any(method => method.Id == PaymentMethodIds.CreditCard));
+            Assert.Contains(result, method => method.Id == PaymentMethodIds.CashOnDelivery);
+            Assert.Contains(result, method => method.Id == PaymentMethodIds.BankTransfer);
         }
 
         [Fact]
@@ -169,7 +200,8 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 _paymentMethodMock.Object,
                 _mapperMock.Object,
                 Options.Create(new StripeOptions { Enabled = false }),
-                Options.Create(SyntheticBankTransfer.CreateSettings()));
+                Options.Create(SyntheticBankTransfer.CreateSettings()),
+                FakeDemoRequestContext.Store);
 
             _paymentMethodMock
                 .Setup(pm => pm.GetPaymentMethodsAsync())

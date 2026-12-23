@@ -3,8 +3,10 @@
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Options;
+    using BlazorShop.Application.Services.Authentication;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
+    using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Application.Services.Contracts.Logging;
     using BlazorShop.Application.Services.Contracts.Payment;
     using BlazorShop.Application.Services.Payment;
@@ -15,6 +17,7 @@
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Contracts.Seo;
     using BlazorShop.Domain.Entities.Identity;
+    using BlazorShop.Infrastructure.Authentication;
     using BlazorShop.Infrastructure.Configuration;
     using BlazorShop.Infrastructure.Data;
     using BlazorShop.Infrastructure.Demo;
@@ -117,7 +120,16 @@
                 }).AddJwtBearer(opt =>
                 {
                     opt.SaveToken = true;
-                    opt.Events.OnTokenValidated = DemoTokenValidation.ValidateAsync;
+                    opt.Events.OnTokenValidated = async context =>
+                    {
+                        await DemoTokenValidation.ValidateAsync(context);
+                        if (context.Result is null)
+                        {
+                            // Immediate revocation: the token must match the account's current
+                            // security stamp, lockout and confirmation state.
+                            await AccessTokenValidation.ValidateAsync(context);
+                        }
+                    };
                     opt.TokenValidationParameters = new TokenValidationParameters
                     {
                         ValidateIssuer = true,
@@ -133,6 +145,9 @@
                 });
 
             services.AddScoped<IAppUserManager, AppUserManager>();
+            // Only the change-email link uses the data-protection token provider (email
+            // confirmation uses the email TOTP provider; there is no password reset flow).
+            services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromHours(2));
             services.AddScoped<IAppTokenManager, AppTokenManager>();
             services.AddScoped<IAppRoleManager, AppRoleManager>();
 
@@ -142,14 +157,16 @@
             services.AddSingleton<IStripeWebhookEventParser, StripeWebhookEventParser>();
             services.AddScoped<IStripePaymentReconciliationService, StripePaymentReconciliationService>();
             services.AddScoped<IStripeWebhookService, StripeWebhookService>();
-            services.AddScoped<IPayPalPaymentService, PayPalPaymentService>();
             services.AddScoped<IOrderRepository, OrderRepository>();
             services.AddScoped<ICheckoutIdempotencyStore, CheckoutIdempotencyStore>();
             services.AddScoped<IPaymentTransactionStore, PaymentTransactionStore>();
             services.AddScoped<IStripePaymentStateTransitionService, StripePaymentStateTransitionService>();
             services.AddScoped<IInventoryReservationService>(serviceProvider =>
                 new InventoryReservationService(
-                    serviceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>()));
+                    serviceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>(),
+                    serviceProvider.GetRequiredService<IOptions<CommerceOptions>>(),
+                    serviceProvider.GetRequiredService<IOptions<StripeOptions>>(),
+                    serviceProvider.GetRequiredService<BlazorShop.Application.Services.Contracts.Demo.IDemoRequestContext>()));
             services.AddScoped<IOrderTrackingService, OrderTrackingService>();
             services.AddScoped<IOrderQueryService, OrderQueryService>();
             services.AddScoped<INewsletterSubscriberRepository, NewsletterSubscriberRepository>();
@@ -162,17 +179,31 @@
             services.AddScoped<IAdminSettingsService, AdminSettingsService>();
             services.AddScoped<IAdminInventoryService, AdminInventoryService>();
             services.AddScoped<IAdminOrderService, AdminOrderService>();
+            services.AddScoped<IAdminPaymentEventService, AdminPaymentEventService>();
 
             services.AddScoped<ICategoryRepository, CategoryRepository>();
 
             // Product recommendations
             services.AddScoped<IProductRecommendationRepository, ProductRecommendationRepository>();
 
-            // Add memory cache for recommendations
+            // Add memory cache for recommendations and access-token validation
             services.AddMemoryCache();
+            services.AddSingleton<AccessTokenValidationCache>();
+            services.AddSingleton<IAccessTokenValidationCache>(
+                serviceProvider => serviceProvider.GetRequiredService<AccessTokenValidationCache>());
+            services.AddScoped<IAccessTokenValidator, AccessTokenValidator>();
+            // Uses the host's existing Data Protection key ring; the call only ensures registration.
+            services.AddDataProtection();
+            services.AddSingleton<IPasswordChangeTicketService, PasswordChangeTicketService>();
 
+            // Validated whether or not card payments are enabled: the lifetime also bounds which
+            // pending card checkouts count against MaxOpenStripeCheckoutsPerUser.
             services.AddOptions<StripeOptions>()
-                .Bind(config.GetSection(StripeOptions.SectionName));
+                .Bind(config.GetSection(StripeOptions.SectionName))
+                .Validate(
+                    options => options.HasValidCheckoutSessionLifetime(),
+                    $"{StripeOptions.SectionName}:CheckoutSessionLifetimeMinutes must be between {StripeOptions.MinCheckoutSessionLifetimeMinutes} and {StripeOptions.MaxCheckoutSessionLifetimeMinutes}.")
+                .ValidateOnStart();
 
             services.AddOptions<CheckoutIdempotencyOptions>()
                 .Bind(config.GetSection(CheckoutIdempotencyOptions.SectionName))
@@ -210,12 +241,40 @@
             // Same MailKit provider, confirmation-only payload-free logging. Other mail
             // functionality keeps its existing IEmailService registration and behavior.
             services.AddKeyedTransient<IEmailService>(RegistrationConfirmationDispatcher.EmailServiceKey,
-                (provider, _) => new EmailService(provider.GetRequiredService<IOptions<EmailSettings>>(), NullLogger<EmailService>.Instance));
+                (provider, _) => CreatePayloadFreeEmailService(provider));
+            // Same payload-free sender for change-email links and security notices.
+            services.AddKeyedTransient<IEmailService>(EmailChangeService.EmailServiceKey,
+                (provider, _) => CreatePayloadFreeEmailService(provider));
             services.AddScoped<RegistrationConfirmationDispatcher>();
             services.AddHostedService<RegistrationConfirmationWorker>();
 
+            // Abandoned Stripe checkouts: stock is released only after Stripe confirms the
+            // session expired unpaid. The worker does nothing while Stripe:Enabled is false.
+            services.AddOptions<StripeCheckoutSweeperOptions>()
+                .Bind(config.GetSection(StripeCheckoutSweeperOptions.SectionName))
+                .Validate(
+                    options => options.HasValidPollSeconds(),
+                    $"{StripeCheckoutSweeperOptions.SectionName}:PollSeconds must be between 1 and {StripeCheckoutSweeperOptions.MaxPollSeconds}.")
+                .Validate(
+                    options => options.HasValidBatchSize(),
+                    $"{StripeCheckoutSweeperOptions.SectionName}:BatchSize must be between 1 and {StripeCheckoutSweeperOptions.MaxBatchSize}.")
+                .Validate(
+                    options => options.HasValidGraceMinutes(),
+                    $"{StripeCheckoutSweeperOptions.SectionName}:GraceMinutes must be between 0 and {StripeCheckoutSweeperOptions.MaxGraceMinutes}.")
+                .ValidateOnStart();
+            services.AddScoped<IStripeOrderReconciler, StripeOrderReconciler>();
+            services.AddSingleton<StripeCheckoutSweepState>();
+            services.AddScoped<IStripeCheckoutSweeper, StripeCheckoutSweeper>();
+            services.AddHostedService<StripeCheckoutSweeperWorker>();
+
             return services;
         }
+
+        private static EmailService CreatePayloadFreeEmailService(IServiceProvider provider) =>
+            new(
+                provider.GetRequiredService<IOptions<EmailSettings>>(),
+                provider.GetRequiredService<BlazorShop.Application.Services.Contracts.Demo.IDemoRequestContext>(),
+                NullLogger<EmailService>.Instance);
 
         public static IApplicationBuilder UseInfrastructure(this IApplicationBuilder app)
         {

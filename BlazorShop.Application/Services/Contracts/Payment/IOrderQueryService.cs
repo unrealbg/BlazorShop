@@ -5,7 +5,5 @@ namespace BlazorShop.Application.Services.Contracts.Payment
     public interface IOrderQueryService
     {
         Task<IEnumerable<GetOrder>> GetOrdersForUserAsync(string userId);
-
-        Task<IEnumerable<GetOrder>> GetAllAsync();
     }
 }

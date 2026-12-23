@@ -7,6 +7,10 @@ namespace BlazorShop.Infrastructure.Data.Configurations
 
     internal sealed class PaymentProviderEventConfiguration : IEntityTypeConfiguration<PaymentProviderEvent>
     {
+        public const int FailureReasonMaxLength = 1000;
+
+        public const int ResolutionNoteMaxLength = 2000;
+
         public void Configure(EntityTypeBuilder<PaymentProviderEvent> builder)
         {
             builder.ToTable("PaymentProviderEvents");
@@ -16,8 +20,10 @@ namespace BlazorShop.Infrastructure.Data.Configurations
             builder.Property(providerEvent => providerEvent.EventType).HasMaxLength(128);
             builder.Property(providerEvent => providerEvent.ProcessingOutcome)
                 .HasConversion<string>()
-                .HasMaxLength(16);
-            builder.Property(providerEvent => providerEvent.FailureReason).HasMaxLength(1000);
+                .HasMaxLength(32);
+            builder.Property(providerEvent => providerEvent.FailureReason).HasMaxLength(FailureReasonMaxLength);
+            builder.Property(providerEvent => providerEvent.ResolvedByUserId).HasMaxLength(450);
+            builder.Property(providerEvent => providerEvent.ResolutionNote).HasMaxLength(ResolutionNoteMaxLength);
             builder.Property(providerEvent => providerEvent.ReceivedOn).HasDefaultValueSql("CURRENT_TIMESTAMP");
 
             builder.HasIndex(providerEvent => new { providerEvent.Provider, providerEvent.ProviderEventId })

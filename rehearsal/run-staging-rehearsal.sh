@@ -4,8 +4,8 @@ set -Eeuo pipefail
 # The workflow pins the target to the exact event SHA and builds its OCI archives once.
 # The baseline comes from a reviewed profile in rehearsal/baselines/ (see profile_value below).
 readonly TARGET_SHA="${REHEARSAL_TARGET_SHA:?Missing target commit SHA}"
-readonly TARGET_MIGRATION_COUNT="13"
-readonly TARGET_MIGRATION_HEAD="20261101131138_AddRegistrationConfirmationOutbox"
+readonly TARGET_MIGRATION_COUNT="15"
+readonly TARGET_MIGRATION_HEAD="20261218075700_AddPaymentEventAttention"
 readonly BASELINE_MIGRATIONS=(
     20260412183234_InitialCreate
     20260412211723_AlignIdentityKeyLengths
@@ -22,6 +22,8 @@ readonly UPGRADE_MIGRATIONS=(
     20260908215523_SeparateOrderPaymentAndFulfillmentStatuses
     20260909075202_ArchiveLegacyCheckoutOrderItems
     20261101131138_AddRegistrationConfirmationOutbox
+    20261217154813_AddRefreshTokenFamilyBounds
+    20261218075700_AddPaymentEventAttention
 )
 readonly POSTGRES_IMAGE="postgres:16.13-alpine3.23"
 readonly BASELINE_DOTNET_SDK_IMAGE="mcr.microsoft.com/dotnet/sdk:10.0.202-noble"
@@ -480,7 +482,7 @@ SQL
 }
 
 verify_target_database() {
-    assert_equal "$(printf '%s\n' "${BASELINE_MIGRATIONS[@]}" "${UPGRADE_MIGRATIONS[@]}")" "$(migration_ids postgres)" "exact eight forward migrations appended"
+    assert_equal "$(printf '%s\n' "${BASELINE_MIGRATIONS[@]}" "${UPGRADE_MIGRATIONS[@]}")" "$(migration_ids postgres)" "exact ten forward migrations appended"
     assert_equal "$TARGET_MIGRATION_COUNT" "$(scalar postgres 'SELECT COUNT(*) FROM "__EFMigrationsHistory";')" "target migration count"
     assert_equal "$TARGET_MIGRATION_HEAD" "$(scalar postgres 'SELECT MAX("MigrationId") FROM "__EFMigrationsHistory";')" "target migration head"
     table_counts postgres > "$REPORT_DIR/table-counts-post-upgrade.txt"
@@ -655,11 +657,19 @@ verify_baseline_application() {
         "$REHEARSAL_WEB_URL/api/cart/user/orders" --output "$PROTECTED_RESPONSE_PATH"
     assert_equal true "$(jq -r 'map(select(.reference == "REHEARSAL-LEGACY-001")) | length == 1' "$PROTECTED_RESPONSE_PATH")" \
         "$phase protected order history through Web proxy"
-    assert_equal 403 "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL/api/cart/orders")" \
+    # Both baselines list all orders at the legacy cart route. The target removed that route, and
+    # its only all-orders listing is the paged admin route, with the same role requirement.
+    local all_orders_path="/api/cart/orders"
+    if [[ "$phase" == post-upgrade ]]; then
+        assert_equal 404 "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL/api/cart/orders")" \
+            "$phase retired legacy all-orders route is absent"
+        all_orders_path="/api/admin/orders"
+    fi
+    assert_equal 403 "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL$all_orders_path")" \
         "$phase customer cannot read all orders"
     login_user "$ADMIN_EMAIL" "$ADMIN_PASSWORD" "$RUNTIME_DIR/first-user-$phase"
     access_token="$(jq -er '.token' "$RUNTIME_DIR/first-user-$phase.json")"
-    assert_equal "$FIRST_USER_ADMIN_HTTP" "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL/api/cart/orders")" \
+    assert_equal "$FIRST_USER_ADMIN_HTTP" "$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $access_token" "$REHEARSAL_API_URL$all_orders_path")" \
         "$phase first user's effective admin access"
 }
 
@@ -885,7 +895,7 @@ wait_http "$REHEARSAL_STOREFRONT_URL/product/rehearsal-canvas-bag" "target Store
 wait_http "$REHEARSAL_WEB_URL/authentication/login/account" "target Web"
 
 verify_target_database
-qualification_aggregate postgres upgraded 13
+qualification_aggregate postgres upgraded "$TARGET_MIGRATION_COUNT"
 assert_equal "$PRE_UPGRADE_IDENTITY" "$(identity_fingerprint postgres)" "upgrade preserves user IDs, roles, confirmation and password hashes"
 verify_baseline_application "post-upgrade"
 check_upgraded_sessions "$(session_cookie "$RUNTIME_DIR/baseline-survivor")"

@@ -49,6 +49,13 @@ namespace BlazorShop.Web.Shared.Services
             return await _apiCallHelper.GetMutationResponse<GetOrder>(result, "We couldn't update the admin note right now. Please try again.");
         }
 
+        public async Task<ServiceResponse<GetOrder>> CancelOrderAsync(Guid id)
+        {
+            // POST with no body; a 409 carries the server's reason, which is returned as the message.
+            var result = await SendAsync<Unit>($"{Constant.AdminOrders.Base}/{id}/{Constant.AdminOrders.CancelSuffix}", Constant.ApiCallType.Post);
+            return await _apiCallHelper.GetMutationResponse<GetOrder>(result, "We couldn't cancel this order right now. Please try again.");
+        }
+
         private async Task<HttpResponseMessage> SendAsync<TModel>(string route, string type, TModel? model = default)
         {
             var client = await _httpClientHelper.GetPrivateClientAsync();

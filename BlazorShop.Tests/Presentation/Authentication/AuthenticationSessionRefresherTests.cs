@@ -129,6 +129,51 @@ public sealed class AuthenticationSessionRefresherTests
         services.Tokens.Verify(service => service.RemoveJwtTokenAsync(Constant.TokenStorage.Key), Times.Once);
     }
 
+    [Fact]
+    public async Task AdoptIssuedToken_CommitsPasswordChangeTokenUnderTheSessionLock()
+    {
+        var services = new Services();
+        var issued = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(expires: DateTime.UtcNow.AddMinutes(30)));
+        var response = new ServiceResponse(true, "Password changed successfully.")
+        {
+            Payload = System.Text.Json.JsonSerializer.SerializeToElement(new { token = issued }),
+        };
+
+        Assert.True(await services.Refresher.AdoptIssuedTokenAsync(response));
+
+        Assert.Equal([issued], services.Coordinator.CommittedTokens);
+        Assert.Equal(["refresh"], services.Coordinator.Operations);
+        services.Authentication.Verify(service => service.ReviveToken(), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("no-payload")]
+    [InlineData("failed-response")]
+    [InlineData("expired-token")]
+    [InlineData("superseded-session")]
+    public async Task AdoptIssuedToken_IgnoresMissingFailedExpiredOrSupersededTokens(string scenario)
+    {
+        var services = new Services();
+        var handler = new JwtSecurityTokenHandler();
+        var token = handler.WriteToken(new JwtSecurityToken(expires: scenario == "expired-token"
+            ? DateTime.UtcNow.AddMinutes(-1)
+            : DateTime.UtcNow.AddMinutes(30)));
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(new { token });
+        var response = scenario switch
+        {
+            "no-payload" => new ServiceResponse(true, "Password changed successfully."),
+            "failed-response" => new ServiceResponse(false, "Error occurred while changing password.") { Payload = payload },
+            _ => new ServiceResponse(true, "Password changed successfully.") { Payload = payload },
+        };
+        services.Coordinator.Current = scenario != "superseded-session";
+
+        Assert.False(await services.Refresher.AdoptIssuedTokenAsync(response));
+
+        Assert.Empty(services.Coordinator.CommittedTokens);
+        Assert.Equal(0, services.Coordinator.SignOuts);
+        services.Tokens.Verify(service => service.RemoveJwtTokenAsync(It.IsAny<string>()), Times.Never);
+    }
+
     private sealed class Services
     {
         public Mock<ITokenService> Tokens { get; } = new();
@@ -144,8 +189,9 @@ public sealed class AuthenticationSessionRefresherTests
     {
         public bool Current { get; set; } = true;
         public bool Available { get; set; } = true;
+        public List<string> Operations { get; } = [];
         public async Task<bool> RunAsync(string operation, Func<Task> action, Func<Task>? onIntent = null)
-        { if (Available) await action(); return Available; }
+        { Operations.Add(operation); if (Available) await action(); return Available; }
         public Task<bool> IsCurrentAsync() => Task.FromResult(Current);
         public Task<bool> HasCurrentEpochAsync() => Task.FromResult(true);
         public List<string> CommittedTokens { get; } = [];

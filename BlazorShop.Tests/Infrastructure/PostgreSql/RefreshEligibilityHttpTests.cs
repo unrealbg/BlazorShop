@@ -7,11 +7,13 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using System.IdentityModel.Tokens.Jwt;
     using System.Security.Claims;
     using System.Security.Cryptography;
+    using System.Text.Json;
     using System.Threading.RateLimiting;
 
     using BlazorShop.API.Controllers;
     using BlazorShop.API.Demo;
     using BlazorShop.API.Options;
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.API.SessionObservation;
     using BlazorShop.Application;
     using BlazorShop.Application.DTOs;
@@ -20,9 +22,11 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using BlazorShop.Application.Options;
     using BlazorShop.Domain.Entities.Identity;
     using BlazorShop.Infrastructure;
+    using BlazorShop.Infrastructure.Authentication;
     using BlazorShop.Infrastructure.Data;
 
     using Microsoft.AspNetCore.Builder;
+    using Microsoft.AspNetCore.DataProtection;
     using Microsoft.AspNetCore.Hosting;
     using Microsoft.AspNetCore.Identity;
     using Microsoft.AspNetCore.TestHost;
@@ -35,7 +39,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using Xunit;
 
     [Collection(PostgreSqlCollection.Name)]
-    public sealed class RefreshEligibilityHttpTests(PostgreSqlFixture database)
+    public sealed partial class RefreshEligibilityHttpTests(PostgreSqlFixture database)
     {
         [Theory]
         [InlineData("User")]
@@ -175,7 +179,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Fact]
-        public async Task RefreshUsesCurrentRoles_WhenAdminIsRemoved()
+        public async Task AdminRemoval_RevokesOldSession_NewLoginAndRefreshUseCurrentRoles()
         {
             await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
             var user = await host.CreateUserAsync("User", additionalRoles: ["Admin"]);
@@ -186,7 +190,16 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             using var changed = await host.SendAsync(HttpMethod.Put, $"/api/admin/users/{user.Id}/roles", admin,
                 new UpdateUserRolesDto { Roles = ["User"] });
             Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
-            var refreshed = await host.RotateAsync(login);
+            using var oldAccess = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", login);
+            Assert.Equal(HttpStatusCode.Unauthorized, oldAccess.StatusCode);
+            using var staleRefresh = await host.RefreshAsync(login);
+            Assert.Equal(HttpStatusCode.BadRequest, staleRefresh.StatusCode);
+            await AssertRejectedAsync(staleRefresh);
+            await host.AssertAllRevokedAsync(user);
+
+            var current = await host.LoginAsync(user);
+            AssertRoleClaims(current, ["User"]);
+            var refreshed = await host.RotateAsync(current);
             AssertRoleClaims(refreshed, ["User"]);
             using var forbidden = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", refreshed);
             Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
@@ -251,43 +264,459 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         [Fact]
-        public async Task LockDoesNotIntroduceImmediateAccessJwtRevocation()
+        public async Task Lock_ImmediatelyRejectsExistingAccessJwt_UnlockAndFreshLoginWorkAtOnce()
         {
+            // Owner-approved policy (WP2b): the security stamp invalidates access JWTs immediately.
             await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
             var user = await host.CreateUserAsync("User");
             var session = await host.LoginAsync(user);
             var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
+            using var warm = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+            Assert.Equal(HttpStatusCode.NoContent, warm.StatusCode);
             using var locked = await host.AdminAsync(admin, user.Id, "lock", new UserLockRequestDto());
             Assert.Equal(HttpStatusCode.OK, locked.StatusCode);
             using var existingAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
-            Assert.Equal(HttpStatusCode.NoContent, existingAccess.StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, existingAccess.StatusCode);
             using var denied = await host.RefreshAsync(session);
             Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+            // The rejected request re-cached the locked state; unlock must evict it at once.
+            using var unlocked = await host.AdminAsync(admin, user.Id, "unlock");
+            Assert.Equal(HttpStatusCode.OK, unlocked.StatusCode);
+            var fresh = await host.LoginAsync(user);
+            using var freshAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", fresh);
+            Assert.Equal(HttpStatusCode.NoContent, freshAccess.StatusCode);
         }
 
         [Fact]
-        public async Task PasswordAndRoleChanges_PreserveExistingRefreshPolicyAndRefreshUsesCurrentRole()
+        public async Task PasswordChange_ContinuesCallerFamily_RevokesOtherFamilies_RoleChangeRequiresFreshSignIn()
         {
+            // Owner-approved policy (WP2a): a password change ends every other session; only the
+            // caller's presented family continues, rotated and bound to the new account stamp.
             await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
             var user = await host.CreateUserAsync("User");
             var session = await host.LoginAsync(user);
+            var otherFamily = await host.LoginAsync(user);
             var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
-            using var password = await host.SendAsync(HttpMethod.Post, "/api/authentication/change-password", session, new ChangePassword
-            {
-                CurrentPassword = IdentityHttpHost.Password,
-                NewPassword = "Changed-isolated-password-456!",
-                ConfirmPassword = "Changed-isolated-password-456!",
-            });
+            using var password = await host.ChangePasswordAsync(session, presentCookie: true);
             Assert.Equal(HttpStatusCode.OK, password.StatusCode);
+            session = await IdentityHttpHost.ReadPasswordChangeSessionAsync(password);
+            using var otherRefresh = await host.RefreshAsync(otherFamily);
+            Assert.Equal(HttpStatusCode.BadRequest, otherRefresh.StatusCode);
             session = await host.RotateAsync(session);
             using var roles = await host.SendAsync(HttpMethod.Put, $"/api/admin/users/{user.Id}/roles", admin,
                 new UpdateUserRolesDto { Roles = ["Admin"] });
             Assert.Equal(HttpStatusCode.OK, roles.StatusCode);
+            // A role change rotates the stamp: the old JWT and refresh family end immediately and
+            // only a fresh sign-in carries the new role (WP2b).
             using var oldRole = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", session);
-            Assert.Equal(HttpStatusCode.Forbidden, oldRole.StatusCode);
-            var current = await host.RotateAsync(session);
+            Assert.Equal(HttpStatusCode.Unauthorized, oldRole.StatusCode);
+            using var staleRefresh = await host.RefreshAsync(session);
+            Assert.Equal(HttpStatusCode.BadRequest, staleRefresh.StatusCode);
+            var current = await host.LoginAsync(user, password: IdentityHttpHost.ChangedPassword);
             using var newRole = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", current);
             Assert.Equal(HttpStatusCode.OK, newRole.StatusCode);
+        }
+
+        [Fact]
+        public async Task PasswordChange_WithCookie_RevokesStampedAndLegacyFamilies_RotatesCallerPreservingFamilyStart()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var caller = await host.LoginAsync(user);
+            var stamped = await host.LoginAsync(user);
+            var legacy = await host.LoginAsync(user);
+            await host.ClearStampHashAsync(legacy);
+            var familyStart = DateTime.UtcNow.AddDays(-3);
+            await host.SetFamilyCreatedAtAsync(caller, familyStart);
+            var previousCaller = await host.TokenAsync(caller);
+
+            using var response = await host.ChangePasswordAsync(caller, presentCookie: true);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var continued = await IdentityHttpHost.ReadPasswordChangeSessionAsync(response);
+
+            var successor = await host.TokenAsync(continued);
+            Assert.Null(successor.RevokedAtUtc);
+            Assert.Equal((await host.TokenAsync(caller)).FamilyCreatedAtUtc, successor.FamilyCreatedAtUtc);
+            Assert.Equal(previousCaller.FamilyCreatedAtUtc, successor.FamilyCreatedAtUtc);
+            Assert.Equal(await host.CurrentStampHashAsync(user), successor.SecurityStampHash);
+            Assert.NotEqual(previousCaller.SecurityStampHash, successor.SecurityStampHash);
+            var rotatedCaller = await host.TokenAsync(caller);
+            Assert.NotNull(rotatedCaller.RevokedAtUtc);
+            Assert.Equal(successor.TokenHash, rotatedCaller.ReplacedByTokenHash);
+            Assert.NotNull((await host.TokenAsync(stamped)).RevokedAtUtc);
+            Assert.NotNull((await host.TokenAsync(legacy)).RevokedAtUtc);
+            Assert.Equal(1, await host.ActiveTokenCountAsync(user));
+
+            using var access = await host.SendAsync(HttpMethod.Get, "/test/customer", continued);
+            Assert.Equal(HttpStatusCode.NoContent, access.StatusCode);
+            using var stampedRefresh = await host.RefreshAsync(stamped);
+            Assert.Equal(HttpStatusCode.BadRequest, stampedRefresh.StatusCode);
+            using var legacyRefresh = await host.RefreshAsync(legacy);
+            Assert.Equal(HttpStatusCode.BadRequest, legacyRefresh.StatusCode);
+            continued = await host.RotateAsync(continued);
+            // Replaying the pre-change cookie is reuse of a rotated credential and stays rejected.
+            using var replay = await host.RefreshAsync(caller);
+            Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+            await AssertRejectedAsync(replay);
+        }
+
+        [Fact]
+        public async Task PasswordChange_WithoutCookie_RevokesEveryFamily_AndIssuesNoCookie()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var first = await host.LoginAsync(user);
+            var second = await host.LoginAsync(user);
+            await host.ClearStampHashAsync(second);
+
+            using var response = await host.ChangePasswordAsync(first, presentCookie: false);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            using (var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()))
+            {
+                Assert.True(body.RootElement.GetProperty("success").GetBoolean());
+                Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("payload").ValueKind);
+            }
+
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+            await host.AssertAllRevokedAsync(user);
+            Assert.Equal(2, await host.TokenCountAsync(user));
+            using var firstRefresh = await host.RefreshAsync(first);
+            Assert.Equal(HttpStatusCode.BadRequest, firstRefresh.StatusCode);
+            using var secondRefresh = await host.RefreshAsync(second);
+            Assert.Equal(HttpStatusCode.BadRequest, secondRefresh.StatusCode);
+            await host.AssertLoginDeniedAsync(user);
+            Assert.NotNull(await host.LoginAsync(user, password: IdentityHttpHost.ChangedPassword));
+        }
+
+        [Fact]
+        public async Task PasswordChange_WithAnotherAccountsCookie_RevokesCallerFamilies_ClearsCookie_LeavesOtherAccount()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var other = await host.CreateUserAsync("User");
+            var session = await host.LoginAsync(user);
+            var otherSession = await host.LoginAsync(other);
+
+            using var response = await host.ChangePasswordAsync(session, presentCookie: false, cookieOverride: otherSession.Cookie);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.TryGetValues("Set-Cookie", out var cookies));
+            Assert.Contains(cookies, cookie => cookie.StartsWith("__Host-blazorshop-refresh=;", StringComparison.Ordinal));
+            Assert.DoesNotContain(cookies, cookie => cookie.StartsWith("__Host-blazorshop-refresh=", StringComparison.Ordinal)
+                && !cookie.StartsWith("__Host-blazorshop-refresh=;", StringComparison.Ordinal));
+
+            await host.AssertAllRevokedAsync(user);
+            Assert.Null((await host.TokenAsync(otherSession)).RevokedAtUtc);
+            Assert.NotNull(await host.RotateAsync(otherSession));
+        }
+
+        [Fact]
+        public async Task LegacyUnboundToken_IsBoundOnFirstRotation_ThenRejectedAfterStampChange()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var legacy = await host.LoginAsync(user);
+            await host.ClearStampHashAsync(legacy);
+            var independent = await host.LoginAsync(user);
+
+            var bound = await host.RotateAsync(legacy);
+            var boundToken = await host.TokenAsync(bound);
+            Assert.Equal(await host.CurrentStampHashAsync(user), boundToken.SecurityStampHash);
+            Assert.Equal((await host.TokenAsync(legacy)).FamilyCreatedAtUtc, boundToken.FamilyCreatedAtUtc);
+
+            await host.RotateSecurityStampAsync(user);
+            using var rejected = await host.RefreshAsync(bound);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            await AssertRejectedAsync(rejected);
+            var rejectedToken = await host.TokenAsync(bound);
+            Assert.NotNull(rejectedToken.RevokedAtUtc);
+            Assert.Null(rejectedToken.ReplacedByTokenHash);
+            using var independentRefresh = await host.RefreshAsync(independent);
+            Assert.Equal(HttpStatusCode.BadRequest, independentRefresh.StatusCode);
+        }
+
+        [Fact]
+        public async Task FamilyAbsoluteLifetime_ClampsSlidingExpiryOnLoginAndRotation()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var session = await host.LoginAsync(user);
+            var issued = await host.TokenAsync(session);
+            Assert.Equal(issued.CreatedAtUtc, issued.FamilyCreatedAtUtc);
+            Assert.Equal(issued.CreatedAtUtc.AddDays(14), issued.ExpiresAtUtc);
+            Assert.Equal(await host.CurrentStampHashAsync(user), issued.SecurityStampHash);
+
+            var familyStart = DateTime.UtcNow.AddDays(-20);
+            await host.SetFamilyCreatedAtAsync(session, familyStart);
+            var familyStartStored = (await host.TokenAsync(session)).FamilyCreatedAtUtc;
+            var rotated = await host.TokenAsync(await host.RotateAsync(session));
+
+            Assert.Equal(familyStartStored, rotated.FamilyCreatedAtUtc);
+            Assert.Equal(familyStartStored.AddDays(30), rotated.ExpiresAtUtc);
+            Assert.True(rotated.ExpiresAtUtc < rotated.CreatedAtUtc.AddDays(14));
+        }
+
+        [Fact]
+        public async Task ExpiredFamily_RotationFailsCleanly_WithoutReuseRevocationOfOtherFamilies()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var exhausted = await host.LoginAsync(user);
+            var other = await host.LoginAsync(user);
+            await host.SetFamilyCreatedAtAsync(exhausted, DateTime.UtcNow.AddDays(-31));
+
+            using var rejected = await host.RefreshAsync(exhausted);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            await AssertRejectedAsync(rejected);
+            var exhaustedToken = await host.TokenAsync(exhausted);
+            Assert.NotNull(exhaustedToken.RevokedAtUtc);
+            Assert.Null(exhaustedToken.ReplacedByTokenHash);
+            Assert.Null((await host.TokenAsync(other)).RevokedAtUtc);
+            Assert.NotNull(await host.RotateAsync(other));
+        }
+
+        [Theory]
+        [InlineData(null, 15)]
+        [InlineData("5", 5)]
+        public async Task AccessJwt_ExpiresAtTheConfiguredLifetime(string? configuredMinutes, int expectedMinutes)
+        {
+            var settings = configuredMinutes is null
+                ? null
+                : new Dictionary<string, string?> { ["Runtime:Security:AccessTokenLifetimeMinutes"] = configuredMinutes };
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString, settings: settings);
+            var user = await host.CreateUserAsync("User");
+            var before = DateTime.UtcNow.AddSeconds(-1);
+            var session = await host.LoginAsync(user);
+            var after = DateTime.UtcNow.AddSeconds(1);
+
+            var jwt = new JwtSecurityTokenHandler().ReadJwtToken(session.AccessToken);
+            Assert.InRange(jwt.ValidTo, before.AddMinutes(expectedMinutes), after.AddMinutes(expectedMinutes));
+            Assert.Equal(await host.CurrentStampHashAsync(user), jwt.Claims.Single(claim => claim.Type == "sstamp").Value);
+            var rotated = new JwtSecurityTokenHandler().ReadJwtToken((await host.RotateAsync(session)).AccessToken);
+            Assert.True(rotated.ValidTo <= DateTime.UtcNow.AddMinutes(expectedMinutes).AddSeconds(1));
+        }
+
+        [Theory]
+        [InlineData("missing")]
+        [InlineData("mismatched")]
+        public async Task AccessJwt_WithoutTheCurrentStampClaim_IsRejected(string variant)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var session = await host.LoginAsync(user);
+            // A validly signed token for a real account, as issued before stamp binding existed
+            // or after the stamp changed.
+            var forged = host.SignAccessToken(user, "User", variant == "missing" ? null : new string('0', 64));
+
+            using var rejected = await host.SendAsync(HttpMethod.Get, "/test/customer", session with { AccessToken = forged });
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            using var accepted = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+            Assert.Equal(HttpStatusCode.NoContent, accepted.StatusCode);
+        }
+
+        [Fact]
+        public async Task PasswordChange_ImmediatelyRejectsPreviouslyIssuedAccessJwt_CallerContinues()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var attacker = await host.LoginAsync(user);
+            var caller = await host.LoginAsync(user);
+            // Warm the per-instance cache with the pre-change stamp.
+            using var warm = await host.SendAsync(HttpMethod.Get, "/test/customer", attacker);
+            Assert.Equal(HttpStatusCode.NoContent, warm.StatusCode);
+
+            using var response = await host.ChangePasswordAsync(caller, presentCookie: true);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var continued = await IdentityHttpHost.ReadPasswordChangeSessionAsync(response);
+
+            using var attackerAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", attacker);
+            Assert.Equal(HttpStatusCode.Unauthorized, attackerAccess.StatusCode);
+            using var callerOldAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", caller);
+            Assert.Equal(HttpStatusCode.Unauthorized, callerOldAccess.StatusCode);
+            using var callerNewAccess = await host.SendAsync(HttpMethod.Get, "/test/customer", continued);
+            Assert.Equal(HttpStatusCode.NoContent, callerNewAccess.StatusCode);
+            using var attackerRefresh = await host.RefreshAsync(attacker);
+            Assert.Equal(HttpStatusCode.BadRequest, attackerRefresh.StatusCode);
+        }
+
+        [Theory]
+        [InlineData("lock")]
+        [InlineData("deactivate")]
+        [InlineData("roles")]
+        [InlineData("require-password-change")]
+        public async Task AdminSessionEndingAction_RotatesStamp_RevokesRefresh_AndRejectsAccessJwtImmediately(string action)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var first = await host.LoginAsync(user);
+            var second = await host.LoginAsync(user);
+            var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
+            var stampBefore = await host.CurrentStampHashAsync(user);
+            using var warm = await host.SendAsync(HttpMethod.Get, "/test/customer", first);
+            Assert.Equal(HttpStatusCode.NoContent, warm.StatusCode);
+
+            using var changed = action switch
+            {
+                "lock" => await host.AdminAsync(admin, user.Id, "lock", new UserLockRequestDto()),
+                "deactivate" => await host.SendAsync(HttpMethod.Delete, $"/api/admin/users/{user.Id}", admin),
+                "roles" => await host.SendAsync(HttpMethod.Put, $"/api/admin/users/{user.Id}/roles", admin,
+                    new UpdateUserRolesDto { Roles = ["Admin"] }),
+                _ => await host.AdminAsync(admin, user.Id, "require-password-change"),
+            };
+            Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+
+            Assert.NotEqual(stampBefore, await host.CurrentStampHashAsync(user));
+            await host.AssertAllRevokedAsync(user);
+            foreach (var session in new[] { first, second })
+            {
+                using var access = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+                Assert.Equal(HttpStatusCode.Unauthorized, access.StatusCode);
+                using var refresh = await host.RefreshAsync(session);
+                Assert.Equal(HttpStatusCode.BadRequest, refresh.StatusCode);
+            }
+
+            using var adminAccess = await host.SendAsync(HttpMethod.Get, "/api/admin/users/roles", admin);
+            Assert.Equal(HttpStatusCode.OK, adminAccess.StatusCode);
+        }
+
+        [Fact]
+        public async Task RequiredPasswordChange_WrongPassword_ReturnsTheGenericLoginError_WithoutTicket()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+
+            using var response = await host.LoginRawAsync(user, "Incorrect-password-123!");
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal("Invalid credentials.", body.RootElement.GetProperty("message").GetString());
+            Assert.False(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("passwordChangeTicket").ValueKind);
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+        }
+
+        [Theory]
+        [InlineData("locked-out")]
+        [InlineData("unconfirmed")]
+        public async Task RequiredPasswordChange_IneligibleAccount_DoesNotReceiveATicket(string state)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+            if (state == "locked-out") await host.LockOutAsync(user);
+            else await host.SetConfirmationAsync(user, false);
+
+            using var response = await host.LoginRawAsync(user, IdentityHttpHost.Password);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.False(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("passwordChangeTicket").ValueKind);
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+        }
+
+        [Fact]
+        public async Task RequiredPasswordChange_ValidPassword_ReturnsTicket_WithoutTokenOrCookie()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+
+            using var response = await host.LoginRawAsync(user, IdentityHttpHost.Password);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.False(body.RootElement.GetProperty("success").GetBoolean());
+            Assert.True(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+            Assert.False(string.IsNullOrWhiteSpace(body.RootElement.GetProperty("passwordChangeTicket").GetString()));
+            Assert.True(string.IsNullOrEmpty(body.RootElement.GetProperty("token").GetString()));
+            Assert.True(string.IsNullOrEmpty(body.RootElement.GetProperty("refreshToken").GetString()));
+            Assert.False(response.Headers.Contains("Set-Cookie"));
+            Assert.Equal(0, await host.TokenCountAsync(user));
+        }
+
+        [Fact]
+        public async Task RequiredPasswordChange_AdminFlag_TicketCompletion_ClearsFlagRotatesStampAndAllowsNewLogin()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            var existing = await host.LoginAsync(user);
+            var admin = await host.LoginAsync(await host.CreateUserAsync("Admin"));
+            using var flagged = await host.AdminAsync(admin, user.Id, "require-password-change");
+            Assert.Equal(HttpStatusCode.OK, flagged.StatusCode);
+            var ticket = await host.LoginForPasswordChangeTicketAsync(user);
+            var stampBefore = await host.CurrentStampHashAsync(user);
+
+            using var completed = await host.CompleteRequiredPasswordChangeAsync(ticket);
+
+            Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
+            Assert.False(completed.Headers.Contains("Set-Cookie"));
+            using (var body = JsonDocument.Parse(await completed.Content.ReadAsStringAsync()))
+            {
+                Assert.True(body.RootElement.GetProperty("success").GetBoolean());
+                Assert.False(body.RootElement.TryGetProperty("token", out _));
+            }
+
+            Assert.False(await host.RequiresPasswordChangeAsync(user));
+            Assert.NotEqual(stampBefore, await host.CurrentStampHashAsync(user));
+            await host.AssertAllRevokedAsync(user);
+            using var oldRefresh = await host.RefreshAsync(existing);
+            Assert.Equal(HttpStatusCode.BadRequest, oldRefresh.StatusCode);
+            await host.AssertLoginDeniedAsync(user);
+            var session = await host.LoginAsync(user, password: IdentityHttpHost.ChangedPassword);
+            using var access = await host.SendAsync(HttpMethod.Get, "/test/customer", session);
+            Assert.Equal(HttpStatusCode.NoContent, access.StatusCode);
+        }
+
+        [Fact]
+        public async Task RequiredPasswordChange_TicketIsSingleUse()
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+            var ticket = await host.LoginForPasswordChangeTicketAsync(user);
+            using var first = await host.CompleteRequiredPasswordChangeAsync(ticket);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            // Even with the flag set again, the old ticket is bound to the superseded stamp.
+            await host.SetRequirePasswordChangeAsync(user);
+
+            using var replay = await host.CompleteRequiredPasswordChangeAsync(ticket,
+                currentPassword: IdentityHttpHost.ChangedPassword, newPassword: "Replayed-isolated-password-789!");
+
+            Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+            Assert.True(await host.RequiresPasswordChangeAsync(user));
+        }
+
+        [Theory]
+        [InlineData("expired")]
+        [InlineData("tampered")]
+        [InlineData("wrong-demo-scope")]
+        [InlineData("wrong-current-password")]
+        public async Task RequiredPasswordChange_InvalidCompletion_FailsAndKeepsTheFlag(string variant)
+        {
+            await using var host = await IdentityHttpHost.CreateAsync(database.ConnectionString);
+            var user = await host.CreateUserAsync("User");
+            await host.SetRequirePasswordChangeAsync(user);
+            var stampBefore = await host.CurrentStampHashAsync(user);
+            var valid = await host.LoginForPasswordChangeTicketAsync(user);
+            var ticket = variant switch
+            {
+                "expired" => await host.IssueTicketAsync(user,
+                    issuedAt: DateTimeOffset.UtcNow - PasswordChangeTicketService.Lifetime - TimeSpan.FromSeconds(1)),
+                "tampered" => valid[..^2] + (valid[^2] == 'A' ? 'B' : 'A') + valid[^1],
+                "wrong-demo-scope" => await host.IssueTicketAsync(user, demoSessionId: "another-demo-session"),
+                _ => valid,
+            };
+
+            using var response = await host.CompleteRequiredPasswordChangeAsync(ticket,
+                currentPassword: variant == "wrong-current-password" ? "Incorrect-password-123!" : IdentityHttpHost.Password);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.True(await host.RequiresPasswordChangeAsync(user));
+            Assert.Equal(stampBefore, await host.CurrentStampHashAsync(user));
+            // The valid ticket still works afterwards: a failed attempt does not consume it.
+            using var retry = await host.CompleteRequiredPasswordChangeAsync(valid);
+            Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         }
 
         [Fact]
@@ -404,11 +833,12 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         internal sealed class IdentityHttpHost(WebApplication app, HttpClient client) : IAsyncDisposable
         {
             public const string Password = "Isolated-test-password-123!";
+            public const string ChangedPassword = "Changed-isolated-password-456!";
             public IServiceProvider Services => app.Services;
 
             public static async Task<IdentityHttpHost> CreateAsync(string connectionString, IInterceptor? interceptor = null,
                 bool requireAccount = true, bool requireEmail = true, string? observationKey = null, bool demoEnabled = false,
-                Action<IServiceCollection>? configureServices = null)
+                Action<IServiceCollection>? configureServices = null, IDictionary<string, string?>? settings = null)
             {
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
                 {
@@ -434,8 +864,12 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     ["SessionObservation:ServiceKey"] = observationKey,
                     ["Stripe:Enabled"] = "false",
                 });
+                if (settings is not null) builder.Configuration.AddInMemoryCollection(settings);
                 builder.Services.AddApplication(builder.Configuration);
                 builder.Services.AddInfrastructure(builder.Configuration);
+                // Background work stays off so HTTP tests are deterministic; the sweeper has its
+                // own tests (CheckoutIdempotencyPostgreSqlTests.Sweeper).
+                builder.Services.Configure<StripeCheckoutSweeperOptions>(options => options.Enabled = false);
                 builder.Services.AddOptions<SessionObservationOptions>()
                     .Bind(builder.Configuration.GetSection(SessionObservationOptions.SectionName));
                 if (interceptor is not null) builder.Services.AddDbContext<AppDbContext>(options => options.AddInterceptors(interceptor));
@@ -446,11 +880,16 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     options.SignIn.RequireConfirmedAccount = requireAccount;
                     options.SignIn.RequireConfirmedEmail = requireEmail;
                 });
-                builder.Services.Configure<ApiRuntimeOptions>(_ => { });
+                // Isolated from rate limiting, like the AuthApi no-op policy below; the user-keyed
+                // limits have their own tests (UserRateLimitingHttpTests).
+                builder.Services.Configure<ApiRuntimeOptions>(options => options.RateLimiting.Enabled = false);
+                builder.Services.AddUserRateLimiting();
                 builder.Services.AddAuthorization();
                 builder.Services.AddControllers().AddApplicationPart(typeof(AuthenticationController).Assembly);
                 builder.Services.AddRateLimiter(options => options.AddPolicy("AuthApi",
                     _ => RateLimitPartition.GetNoLimiter("isolated-test")));
+                // Keys stay in memory: tests never write a key ring to the machine profile.
+                builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
                 configureServices?.Invoke(builder.Services);
                 var app = builder.Build();
                 app.UseMiddleware<SessionObservationGate>();
@@ -488,11 +927,11 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 return new TestUser(user.Id, email);
             }
 
-            public async Task<Session> LoginAsync(TestUser user, string? demoCredential = null)
+            public async Task<Session> LoginAsync(TestUser user, string? demoCredential = null, string password = Password)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Post, "/api/authentication/login")
                 {
-                    Content = JsonContent.Create(new LoginUser { Email = user.Email, Password = Password }),
+                    Content = JsonContent.Create(new LoginUser { Email = user.Email, Password = password }),
                 };
                 if (demoCredential is not null) request.Headers.Add("X-BlazorShop-Demo-Session", demoCredential);
                 using var response = await client.SendAsync(request);
@@ -552,6 +991,187 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     .AsNoTracking().Where(token => token.UserId == user.Id).ToListAsync();
                 Assert.NotEmpty(tokens);
                 Assert.All(tokens, token => Assert.NotNull(token.RevokedAtUtc));
+            }
+
+            public async Task<HttpResponseMessage> ChangePasswordAsync(Session session, bool presentCookie, string? cookieOverride = null)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, "/api/authentication/change-password")
+                {
+                    Content = JsonContent.Create(new ChangePassword
+                    {
+                        CurrentPassword = Password,
+                        NewPassword = ChangedPassword,
+                        ConfirmPassword = ChangedPassword,
+                    }),
+                };
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+                var cookie = cookieOverride ?? (presentCookie ? session.Cookie : null);
+                if (cookie is not null) request.Headers.Add("Cookie", cookie);
+                return await client.SendAsync(request);
+            }
+
+            internal static async Task<Session> ReadPasswordChangeSessionAsync(HttpResponseMessage response)
+            {
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.True(body.RootElement.GetProperty("success").GetBoolean());
+                var token = body.RootElement.GetProperty("payload").GetProperty("token").GetString();
+                Assert.False(string.IsNullOrWhiteSpace(token));
+                Assert.False(body.RootElement.TryGetProperty("refreshToken", out _));
+                var cookie = response.Headers.GetValues("Set-Cookie").Single(value => value.StartsWith("__Host-blazorshop-refresh=", StringComparison.Ordinal));
+                return new Session(token!, cookie.Split(';')[0]);
+            }
+
+            public async Task<RefreshToken> TokenAsync(Session session)
+            {
+                var hash = CookieTokenHash(session);
+                await using var scope = app.Services.CreateAsyncScope();
+                var token = await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .AsNoTracking().SingleOrDefaultAsync(item => item.TokenHash == hash);
+                Assert.NotNull(token);
+                return token;
+            }
+
+            public async Task SetFamilyCreatedAtAsync(Session session, DateTime familyCreatedAtUtc)
+            {
+                var hash = CookieTokenHash(session);
+                await using var scope = app.Services.CreateAsyncScope();
+                Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .Where(item => item.TokenHash == hash)
+                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.FamilyCreatedAtUtc, familyCreatedAtUtc)));
+            }
+
+            // Simulates a token issued before stamp binding existed (migrated rows are NULL).
+            public async Task ClearStampHashAsync(Session session)
+            {
+                var hash = CookieTokenHash(session);
+                await using var scope = app.Services.CreateAsyncScope();
+                Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .Where(item => item.TokenHash == hash)
+                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.SecurityStampHash, (string?)null)));
+            }
+
+            public async Task RotateSecurityStampAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+                var stored = await users.FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                Assert.True((await users.UpdateSecurityStampAsync(stored)).Succeeded);
+            }
+
+            public async Task<string> CurrentStampHashAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var stamp = await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+                    .Where(item => item.Id == user.Id).Select(item => item.SecurityStamp).SingleAsync();
+                return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp ?? string.Empty)));
+            }
+
+            // Signs an access JWT with the host's real key, for tokens the API would never issue.
+            public string SignAccessToken(TestUser user, string role, string? stampHash)
+            {
+                var claims = new List<System.Security.Claims.Claim>
+                {
+                    new(System.Security.Claims.ClaimTypes.NameIdentifier, user.Id),
+                    new(System.Security.Claims.ClaimTypes.Email, user.Email),
+                    new(System.Security.Claims.ClaimTypes.Role, role),
+                };
+                if (stampHash is not null) claims.Add(new("sstamp", stampHash));
+                return new BlazorShop.Infrastructure.Repositories.Authentication.AppTokenManager(
+                    null!, app.Services.GetRequiredService<IConfiguration>(), null!).GenerateAccessToken(claims);
+            }
+
+            public async Task<HttpResponseMessage> LoginRawAsync(TestUser user, string password) =>
+                await client.PostAsJsonAsync("/api/authentication/login", new LoginUser { Email = user.Email, Password = password });
+
+            public async Task<string> LoginForPasswordChangeTicketAsync(TestUser user)
+            {
+                using var response = await LoginRawAsync(user, Password);
+                Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+                using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.True(body.RootElement.GetProperty("requiresPasswordChange").GetBoolean());
+                var ticket = body.RootElement.GetProperty("passwordChangeTicket").GetString();
+                Assert.False(string.IsNullOrWhiteSpace(ticket));
+                return ticket!;
+            }
+
+            public async Task<HttpResponseMessage> CompleteRequiredPasswordChangeAsync(string ticket, string currentPassword = Password,
+                string newPassword = ChangedPassword) =>
+                await client.PostAsJsonAsync("/api/authentication/required-password-change", new CompleteRequiredPasswordChange
+                {
+                    Ticket = ticket,
+                    CurrentPassword = currentPassword,
+                    NewPassword = newPassword,
+                    ConfirmPassword = newPassword,
+                });
+
+            // Issues a ticket with this host's key ring at another time or for another demo scope.
+            public async Task<string> IssueTicketAsync(TestUser user, DateTimeOffset? issuedAt = null, string? demoSessionId = null)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var stored = await scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>().FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                var service = new BlazorShop.Infrastructure.Authentication.PasswordChangeTicketService(
+                    app.Services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
+                    new FixedDemoScope(demoSessionId),
+                    new FixedTime(issuedAt ?? DateTimeOffset.UtcNow));
+                return service.Issue(stored);
+            }
+
+            public async Task SetRequirePasswordChangeAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+                var stored = await users.FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                stored.RequirePasswordChange = true;
+                Assert.True((await users.UpdateAsync(stored)).Succeeded);
+            }
+
+            public async Task<bool> RequiresPasswordChangeAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                return await scope.ServiceProvider.GetRequiredService<AppDbContext>().Users.AsNoTracking()
+                    .Where(item => item.Id == user.Id).Select(item => item.RequirePasswordChange).SingleAsync();
+            }
+
+            public async Task LockOutAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+                var stored = await users.FindByIdAsync(user.Id);
+                Assert.NotNull(stored);
+                Assert.True((await users.SetLockoutEndDateAsync(stored, DateTimeOffset.UtcNow.AddHours(1))).Succeeded);
+            }
+
+            private sealed class FixedDemoScope(string? sessionId) : BlazorShop.Application.Services.Contracts.Demo.IDemoRequestContext
+            {
+                public bool IsDemo => sessionId is not null;
+
+                public string? SessionId => sessionId;
+
+                public void EndAfterRequest()
+                {
+                }
+            }
+
+            private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+            {
+                public override DateTimeOffset GetUtcNow() => now;
+            }
+
+            public async Task<int> ActiveTokenCountAsync(TestUser user)
+            {
+                await using var scope = app.Services.CreateAsyncScope();
+                return await scope.ServiceProvider.GetRequiredService<AppDbContext>().RefreshTokens
+                    .CountAsync(token => token.UserId == user.Id && token.RevokedAtUtc == null);
+            }
+
+            // The cookie carries the escaped raw credential; the store keeps only its SHA-256.
+            private static string CookieTokenHash(Session session)
+            {
+                var raw = Uri.UnescapeDataString(session.Cookie[(session.Cookie.IndexOf('=') + 1)..]);
+                return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(raw)));
             }
 
             public Task<HttpResponseMessage> RefreshAsync(Session session) => SendAsync(HttpMethod.Post, "/api/authentication/refresh-token", session, useCookie: true);

@@ -1,6 +1,7 @@
 ﻿namespace BlazorShop.Infrastructure.Services
 {
     using BlazorShop.Application.DTOs;
+    using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Domain.Contracts;
 
     using MailKit.Net.Smtp;
@@ -13,16 +14,29 @@
     public class EmailService : IEmailService
     {
         private readonly EmailSettings _emailSettings;
+        private readonly IDemoRequestContext _demoRequestContext;
         private readonly ILogger<EmailService> _logger;
 
-        public EmailService(IOptions<EmailSettings> emailSettings, ILogger<EmailService> logger)
+        public EmailService(
+            IOptions<EmailSettings> emailSettings,
+            IDemoRequestContext demoRequestContext,
+            ILogger<EmailService> logger)
         {
             _emailSettings = emailSettings.Value;
+            _demoRequestContext = demoRequestContext;
             _logger = logger;
         }
 
         public async Task SendEmailAsync(string toEmail, string subject, string body)
         {
+            // The only SMTP exit, so every sender is covered. The demo context flows into work a demo
+            // request starts, including fire-and-forget sends. No recipient or subject is logged.
+            if (_demoRequestContext.IsDemo)
+            {
+                _logger.LogInformation("Email delivery is suppressed for a demo session.");
+                return;
+            }
+
             if (!_emailSettings.Enabled)
             {
                 _logger.LogWarning(

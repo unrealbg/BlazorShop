@@ -8,3 +8,30 @@
 <NavLink href="/admin/redirects" ActiveClass="active">Redirects</NavLink>
 <NavLink href="/admin/settings" ActiveClass="active">Settings</NavLink>
 <NavLink href="/admin/audit" ActiveClass="active">Audit</NavLink>
+<NavLink href="/admin/payment-events" ActiveClass="active">
+    Payment Events
+    @if (_unresolvedPaymentEvents > 0)
+    {
+        <span class="ml-1 rounded-full bg-red-600 px-2 text-xs font-semibold text-white">@_unresolvedPaymentEvents<span class="sr-only"> unresolved</span></span>
+    }
+</NavLink>
+
+@code {
+    private int _unresolvedPaymentEvents;
+
+    [Inject] private IAdminPaymentEventService AdminPaymentEventService { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The badge is a hint only: any failure leaves the navigation exactly as it was.
+        try
+        {
+            var result = await AdminPaymentEventService.GetCountAsync(AdminPaymentEventStatus.Unresolved);
+            _unresolvedPaymentEvents = result is { Success: true, Data: not null } ? result.Data.Count : 0;
+        }
+        catch (Exception)
+        {
+            _unresolvedPaymentEvents = 0;
+        }
+    }
+}

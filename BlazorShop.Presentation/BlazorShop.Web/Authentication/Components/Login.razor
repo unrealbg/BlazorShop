@@ -11,19 +11,45 @@
     {
         <div class="v2-notice @(_alertType == "danger" ? "v2-notice-error" : "v2-notice-success")" role="alert">@_message</div>
     }
-    <EditForm Model="User" OnValidSubmit="LoginUser" class="v2-form" aria-busy="@IsSubmitting">
-        <DataAnnotationsValidator />
-        <AlertValidationSummary />
-        <div>
-            <FloatingTextInput @bind-Value="User.Email" Label="Email Address" Type="email" autocomplete="username" Placeholder="you@example.com" aria-describedby="login-email-error" />
-            <div id="login-email-error"><ValidationMessage For="@(() => User.Email)" /></div>
-        </div>
-        <div>
-            <FloatingTextInput @bind-Value="User.Password" Label="Password" Type="password" autocomplete="current-password" aria-describedby="login-password-error" />
-            <div id="login-password-error"><ValidationMessage For="@(() => User.Password)" /></div>
-        </div>
-        <button type="submit" class="bs-button bs-button-primary v2-full" disabled="@IsSubmitting">@(IsSubmitting ? "Signing in..." : "Login")</button>
-    </EditForm>
+    @if (RequiresPasswordChange)
+    {
+        <EditForm Model="RequiredPasswordChange" OnValidSubmit="CompleteRequiredPasswordChangeAsync" class="v2-form" aria-busy="@IsSubmitting" aria-labelledby="required-password-title">
+            <h2 id="required-password-title">Choose a new password</h2>
+            <p class="v2-muted">Your administrator requires a new password for @User.Email before you can sign in.</p>
+            <DataAnnotationsValidator />
+            <AlertValidationSummary />
+            <div>
+                <FloatingTextInput @bind-Value="RequiredPasswordChange.CurrentPassword" Label="Current password" Type="password" autocomplete="current-password" aria-describedby="required-current-error" />
+                <div id="required-current-error"><ValidationMessage For="@(() => RequiredPasswordChange.CurrentPassword)" /></div>
+            </div>
+            <div>
+                <FloatingTextInput @bind-Value="RequiredPasswordChange.NewPassword" Label="New password" Type="password" autocomplete="new-password" aria-describedby="required-new-error" />
+                <div id="required-new-error"><ValidationMessage For="@(() => RequiredPasswordChange.NewPassword)" /></div>
+            </div>
+            <div>
+                <FloatingTextInput @bind-Value="RequiredPasswordChange.ConfirmPassword" Label="Confirm new password" Type="password" autocomplete="new-password" aria-describedby="required-confirm-error" />
+                <div id="required-confirm-error"><ValidationMessage For="@(() => RequiredPasswordChange.ConfirmPassword)" /></div>
+            </div>
+            <button type="submit" class="bs-button bs-button-primary v2-full" disabled="@IsSubmitting">@(IsSubmitting ? "Updating password..." : "Update password")</button>
+            <button type="button" class="bs-button bs-button-secondary v2-full" disabled="@IsSubmitting" @onclick="CancelRequiredPasswordChange">Back to sign in</button>
+        </EditForm>
+    }
+    else
+    {
+        <EditForm Model="User" OnValidSubmit="LoginUser" class="v2-form" aria-busy="@IsSubmitting">
+            <DataAnnotationsValidator />
+            <AlertValidationSummary />
+            <div>
+                <FloatingTextInput @bind-Value="User.Email" Label="Email Address" Type="email" autocomplete="username" Placeholder="you@example.com" aria-describedby="login-email-error" />
+                <div id="login-email-error"><ValidationMessage For="@(() => User.Email)" /></div>
+            </div>
+            <div>
+                <FloatingTextInput @bind-Value="User.Password" Label="Password" Type="password" autocomplete="current-password" aria-describedby="login-password-error" />
+                <div id="login-password-error"><ValidationMessage For="@(() => User.Password)" /></div>
+            </div>
+            <button type="submit" class="bs-button bs-button-primary v2-full" disabled="@IsSubmitting">@(IsSubmitting ? "Signing in..." : "Login")</button>
+        </EditForm>
+    }
     <div class="v2-divider"><span>New to BlazorShop?</span></div>
     <a href="/authentication/register" class="bs-button bs-button-secondary v2-full">Create account</a>
     <details class="v2-demo">

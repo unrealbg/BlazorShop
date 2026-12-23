@@ -84,7 +84,15 @@ Identity__RequireConfirmedEmail=true
 Stripe__Enabled=false
 Stripe__SecretKey=<secret>
 Stripe__WebhookSecret=<secret>
+Stripe__CheckoutSessionLifetimeMinutes=35
+StripeCheckoutSweeper__Enabled=true
+StripeCheckoutSweeper__PollSeconds=60
+StripeCheckoutSweeper__BatchSize=20
+StripeCheckoutSweeper__GraceMinutes=10
 Commerce__Currency=EUR
+Commerce__MaxQuantityPerLine=20
+Commerce__MaxLinesPerCheckout=50
+Commerce__MaxOpenStripeCheckoutsPerUser=3
 EmailSettings__Enabled=true
 EmailSettings__From=shop@example.com
 EmailSettings__DisplayName=BlazorShop
@@ -108,6 +116,8 @@ Runtime__Security__EnableHttpsRedirection=true
 Runtime__Security__RefreshTokenCookieName=__Host-blazorshop-refresh
 Runtime__Security__RefreshTokenCookieSameSite=Strict
 Runtime__Security__RefreshTokenLifetimeDays=14
+Runtime__Security__RefreshTokenFamilyLifetimeDays=30
+Runtime__Security__AccessTokenLifetimeMinutes=15
 Runtime__RateLimiting__Enabled=true
 Runtime__RateLimiting__PermitLimit=60
 Runtime__RateLimiting__WindowSeconds=60
@@ -115,6 +125,12 @@ Runtime__RateLimiting__QueueLimit=0
 Runtime__RateLimiting__Auth__PermitLimit=5
 Runtime__RateLimiting__Auth__WindowSeconds=60
 Runtime__RateLimiting__Auth__QueueLimit=0
+Runtime__RateLimiting__User__Checkout__PermitLimit=10
+Runtime__RateLimiting__User__Checkout__WindowSeconds=60
+Runtime__RateLimiting__User__Credential__PermitLimit=5
+Runtime__RateLimiting__User__Credential__WindowSeconds=60
+Runtime__RateLimiting__User__Upload__PermitLimit=20
+Runtime__RateLimiting__User__Upload__WindowSeconds=60
 ```
 
 Standalone storefront hosts have a separate runtime contract:
@@ -267,12 +283,13 @@ Notes:
 - `Runtime__ForwardedHeaders__KnownProxies__0` and the Web service `ipv4_address` must stay aligned. If you change one, change the other in the same deployment change.
 - The compose example also sets `Runtime__ForwardedHeaders__ForwardLimit=1`; keep that value unless you intentionally add another trusted proxy hop directly in front of the API.
 - The compose example disables API-level HSTS and HTTPS redirection because the API sits behind the Web proxy. If you expose the API directly over HTTPS instead, re-enable both.
-- PayPal is intentionally disabled in this build until a real provider integration and capture flow are implemented.
+- PayPal is not supported: the payment-method list hides the seeded PayPal row, and the former anonymous `GET /api/payment/paypal/capture` stub was removed. Adding PayPal needs a real provider integration and capture flow.
 
 ## Logging and Failure Visibility
 
 - API startup/runtime logs go to console and to `BlazorShop.Presentation/BlazorShop.API/log/log*.txt` by default.
 - Storefront runtime signals for discovery, redirect, and public catalog failures are emitted as structured log event names such as `public.discovery.sitemap_failure`, `public.redirect.invalid_target_blocked`, and `public.product.service_unavailable`.
+- Abandoned card checkouts are reconciled by the API's Stripe checkout sweeper (`StripeCheckoutSweeper:*`, active only when `Stripe:Enabled=true`). Every `PollSeconds` one API instance (a PostgreSQL advisory lock elects it) asks Stripe for the state of up to `BatchSize` pending card checkouts whose session expired more than `GraceMinutes` ago: a paid session completes the order, a session that expired unpaid cancels it and returns the reserved stock, and anything else leaves the stock reserved and is retried later. A pending card checkout without a recorded Stripe session id is never released automatically: the sweeper logs `Stripe checkout sweeper: {Count} pending card checkouts have no Stripe session id` and those orders need manual review.
 - Review registration confirmation outbox age, retries, and dead letters alongside SMTP diagnostics. Review the delivery state before retrying a message.
 - If storefront handoff routes start returning `503`, check `ClientApp:BaseUrl` on the storefront host first. That is the explicit failure mode when neither standalone config nor service discovery can resolve the authenticated client origin.
 
@@ -309,13 +326,15 @@ The production Dockerfiles and compose file pin exact image tags so base-image u
 Current pinned images in this repository:
 
 - PostgreSQL: `postgres:16.13-alpine3.23`
-- API, Storefront, and Web build image: `mcr.microsoft.com/dotnet/sdk:10.0.403-noble`
-- API and Storefront runtime image: `mcr.microsoft.com/dotnet/aspnet:10.0.14-noble`
-- Web runtime image: `nginx:1.27.5-alpine3.21`
+- API, Storefront, and Web build image: `mcr.microsoft.com/dotnet/sdk:10.0.405-noble`
+- API and Storefront runtime image: `mcr.microsoft.com/dotnet/aspnet:10.0.16-noble`
+- Web runtime image: `nginx:1.30.7-alpine`
 
 The .NET Dockerfile defaults also pin the Microsoft image index digests. The API and Storefront require a patched runtime for [CVE-2026-88092](https://github.com/dotnet/aspnetcore/security/advisories/GHSA-rv87-ccxw-8ggf). CI reads the installed frameworks inside both final images. The [hosted rehearsal](staging-upgrade-restore-rehearsal.md) records the exact OCI digests and scan results separately from production sign-off.
 
 The pinned Noble runtime base needs the APT security update for [CVE-2026-109518](https://ubuntu.com/security/CVE-2026-109518). Review the targeted package upgrade when changing the base digest.
+
+The pinned nginx base still ships vulnerable BusyBox, OpenSSL and libxml2 packages. The Web Dockerfile upgrades only those packages with `apk`. Review that list when changing the nginx digest, and drop it once the base includes the fixes.
 
 ## Storefront SEO Runtime Signals
 

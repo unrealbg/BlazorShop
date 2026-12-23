@@ -80,9 +80,9 @@
 
                             <div class="bs-action-row mt-4 text-sm font-semibold">
                                 <a href="@($"/account/orders/{order.Id}")" class="bs-button bs-button-primary">View details</a>
-                                @if (!string.IsNullOrWhiteSpace(order.TrackingUrl))
+                                @if (SafeHref.ForExternalUrl(order.TrackingUrl) is { } trackingHref)
                                 {
-                                    <a href="@order.TrackingUrl" target="_blank" rel="noopener" class="bs-button bs-button-secondary">Track shipment</a>
+                                    <a href="@trackingHref" target="_blank" rel="noopener" class="bs-button bs-button-secondary">Track shipment</a>
                                 }
                             </div>
                         </article>

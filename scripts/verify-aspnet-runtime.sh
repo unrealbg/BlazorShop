@@ -6,7 +6,7 @@ runtimes="$(docker run --rm --pull=never --network=none --entrypoint dotnet "$im
 printf '%s\n' "$runtimes"
 
 # Assert the runtime inside the final image, including builds that override a base-image ARG.
-expected_version=10.0.14
+expected_version=10.0.16
 for framework in Microsoft.AspNetCore.App Microsoft.NETCore.App; do
     actual="$(awk -v framework="$framework" '$1 == framework { print $2 }' <<< "$runtimes")"
     if [[ "$actual" != "$expected_version" ]]; then

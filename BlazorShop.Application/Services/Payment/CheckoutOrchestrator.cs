@@ -17,7 +17,7 @@ namespace BlazorShop.Application.Services.Payment
     public sealed class CheckoutOrchestrator : ICheckoutOrchestrator
     {
         private const int OutcomeVersion = 1;
-        private const int StripeInitializationVersion = 2;
+        private const int StripeInitializationVersion = StripeCheckoutInitializationValidator.ExpiringSessionVersion;
         private static readonly TimeSpan StripeRecoveryTimeout = TimeSpan.FromSeconds(15);
         private readonly IProductReadRepository _productReadRepository;
         private readonly IPaymentMethodService _paymentMethodService;
@@ -33,6 +33,7 @@ namespace BlazorShop.Application.Services.Payment
         private readonly ClientAppOptions _clientAppOptions;
         private readonly CheckoutIdempotencyOptions _idempotencyOptions;
         private readonly CommerceOptions _commerceOptions;
+        private readonly StripeOptions _stripeOptions;
         private readonly ILogger<CheckoutOrchestrator> _logger;
 
         public CheckoutOrchestrator(
@@ -50,6 +51,7 @@ namespace BlazorShop.Application.Services.Payment
             IOptions<ClientAppOptions> clientAppOptions,
             IOptions<CheckoutIdempotencyOptions> idempotencyOptions,
             IOptions<CommerceOptions> commerceOptions,
+            IOptions<StripeOptions> stripeOptions,
             ILogger<CheckoutOrchestrator> logger)
         {
             _productReadRepository = productReadRepository;
@@ -66,6 +68,7 @@ namespace BlazorShop.Application.Services.Payment
             _clientAppOptions = clientAppOptions.Value;
             _idempotencyOptions = idempotencyOptions.Value;
             _commerceOptions = commerceOptions.Value;
+            _stripeOptions = stripeOptions.Value;
             _logger = logger;
         }
 
@@ -89,6 +92,14 @@ namespace BlazorShop.Application.Services.Payment
             if (!canonicalization.IsValid)
             {
                 return BadRequest(canonicalization.ErrorMessage!);
+            }
+
+            // Checked on the merged lines and before the idempotency claim, so an oversized
+            // request leaves no durable record and is bounded the same for every payment method.
+            var limitError = ValidateCheckoutLimits(canonicalization.Lines);
+            if (limitError is not null)
+            {
+                return BadRequest(limitError);
             }
 
             var customer = await _userManager.GetUserByIdAsync(userId);
@@ -1103,6 +1114,21 @@ namespace BlazorShop.Application.Services.Payment
             };
         }
 
+        private string? ValidateCheckoutLimits(IReadOnlyList<CartLineRequest> lines)
+        {
+            if (lines.Count > _commerceOptions.MaxLinesPerCheckout)
+            {
+                return $"A checkout can contain at most {_commerceOptions.MaxLinesPerCheckout} different items.";
+            }
+
+            if (lines.Any(line => line.Quantity > _commerceOptions.MaxQuantityPerLine))
+            {
+                return $"Each item is limited to {_commerceOptions.MaxQuantityPerLine} units per checkout.";
+            }
+
+            return null;
+        }
+
         private StripeCheckoutInitialization CreateStripeInitialization(
             Order order,
             PaymentTransaction paymentTransaction)
@@ -1140,8 +1166,15 @@ namespace BlazorShop.Application.Services.Payment
                 lines,
                 BuildClientUrl(
                     $"payment-success?pm=card&order_id={order.Id:D}&reference={Uri.EscapeDataString(order.Reference)}&session_id={{CHECKOUT_SESSION_ID}}"),
-                BuildClientUrl($"payment-cancel?order_id={order.Id:D}"));
+                BuildClientUrl($"payment-cancel?order_id={order.Id:D}"),
+                // Whole seconds (Stripe's resolution). Only the first proposal is persisted, so
+                // retries reuse that expiry rather than this one.
+                ExpiresAtUtc: TruncateToSeconds(DateTime.UtcNow)
+                    .AddMinutes(_stripeOptions.CheckoutSessionLifetimeMinutes));
         }
+
+        private static DateTime TruncateToSeconds(DateTime utc) =>
+            new(utc.Ticks - (utc.Ticks % TimeSpan.TicksPerSecond), DateTimeKind.Utc);
 
         private static string? BuildStripeDescription(OrderLine line)
         {

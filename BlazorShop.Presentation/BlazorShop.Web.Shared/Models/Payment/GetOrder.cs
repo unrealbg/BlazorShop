@@ -52,6 +52,9 @@ namespace BlazorShop.Web.Shared.Models.Payment
 
         public uint Version { get; set; }
 
+        /// <summary>An unresolved contradictory Stripe payment blocks fulfillment of this order.</summary>
+        public bool RequiresPaymentAttention { get; set; }
+
         public IEnumerable<GetOrderLine> Lines { get; set; } = Array.Empty<GetOrderLine>();
     }
 }

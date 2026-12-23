@@ -1,6 +1,7 @@
 namespace BlazorShop.Web.Authentication.Providers;
 
 using System.IdentityModel.Tokens.Jwt;
+using System.Text.Json;
 using BlazorShop.Web.Shared;
 using BlazorShop.Web.Shared.Helper.Contracts;
 using BlazorShop.Web.Shared.Models;
@@ -84,6 +85,37 @@ public sealed class AuthenticationSessionRefresher(
             lock (gate) inFlight = null;
             completion.TrySetResult(result);
         }
+    }
+
+    public async Task<bool> AdoptIssuedTokenAsync(ServiceResponse response)
+    {
+        if (!response.Success || !TryReadIssuedToken(response, out var token)) return false;
+        var adopted = false;
+        // The credential POST itself ran outside the cross-tab lock (a 401 retry inside it would
+        // need the same lock). Only the local token commit is serialized with refreshes here.
+        await coordinator.RunAsync("refresh", async () =>
+        {
+            if (!await coordinator.HasCurrentEpochAsync() || !IsCurrentToken(token)) return;
+            adopted = await coordinator.CommitTokenAsync(token);
+        });
+        return adopted;
+    }
+
+    private static bool TryReadIssuedToken(ServiceResponse response, out string token)
+    {
+        token = string.Empty;
+        if (response.Payload is not { ValueKind: JsonValueKind.Object } payload) return false;
+        foreach (var property in payload.EnumerateObject())
+        {
+            if (string.Equals(property.Name, "token", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind == JsonValueKind.String)
+            {
+                token = property.Value.GetString() ?? string.Empty;
+                return !string.IsNullOrWhiteSpace(token);
+            }
+        }
+
+        return false;
     }
 
     private async Task ClearAsync()

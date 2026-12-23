@@ -2,6 +2,7 @@
 {
     using System.Security.Claims;
 
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Payment;
@@ -16,16 +17,15 @@
     {
         private readonly ICheckoutOrchestrator _checkoutOrchestrator;
         private readonly IOrderQueryService _orderQueryService;
-        private readonly IOrderTrackingService _trackingService;
 
+        // Admin order listing and fulfillment changes live in AdminOrdersController, which pages
+        // results and writes the admin audit log.
         public CartController(
             ICheckoutOrchestrator checkoutOrchestrator,
-            IOrderQueryService orderQueryService,
-            IOrderTrackingService trackingService)
+            IOrderQueryService orderQueryService)
         {
             _checkoutOrchestrator = checkoutOrchestrator;
             _orderQueryService = orderQueryService;
-            _trackingService = trackingService;
         }
 
         /// <summary>
@@ -35,6 +35,7 @@
         /// <returns>The products in the cart </returns>
         [HttpPost("checkout")]
         [Authorize(Roles = "User")]
+        [UserRateLimit(UserRateLimitPolicies.Checkout)]
         public async Task<IActionResult> Checkout(
             Checkout checkout,
             [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
@@ -97,66 +98,6 @@
 
             var result = await _orderQueryService.GetOrdersForUserAsync(userId);
             return this.Ok(result);
-        }
-
-        /// <summary>
-        /// Get all orders (real Orders)
-        /// </summary>
-        /// <returns>All orders</returns>
-        [HttpGet("orders")]
-        [Authorize(Roles = "Admin")]
-        public async Task<IActionResult> GetAllOrders()
-        {
-            // Вземане на всички поръчки (чрез новата услуга)
-            var result = await _orderQueryService.GetAllAsync();
-            return this.Ok(result);
-        }
-
-        /// <summary>
-        /// Update the tracking information for an order
-        /// </summary>
-        /// <param name="orderId">The ID of the order to update</param>
-        /// <param name="dto">The tracking information</param>
-        /// <returns>No Content response</returns>
-        [HttpPut("orders/{orderId:guid}/tracking")]
-        [Authorize(Roles = "Admin")]
-        public async Task<IActionResult> UpdateTracking(Guid orderId, UpdateTrackingRequest dto)
-        {
-            var result = await _trackingService.UpdateTrackingDetailsAsync(
-                orderId,
-                dto.Carrier,
-                dto.TrackingNumber,
-                dto.TrackingUrl);
-            return ToTrackingResult(result);
-        }
-
-        /// <summary>
-        /// Update the shipping status of an order
-        /// </summary>
-        /// <param name="orderId">The ID of the order to update</param>
-        /// <param name="dto">The shipping status information</param>
-        /// <returns>No Content response</returns>
-        [HttpPut("orders/{orderId:guid}/shipping-status")]
-        [Authorize(Roles = "Admin")]
-        public async Task<IActionResult> UpdateShippingStatus(Guid orderId, UpdateShippingStatusRequest dto)
-        {
-            var result = await _trackingService.TransitionFulfillmentAsync(
-                orderId,
-                dto.FulfillmentStatus,
-                dto.ShippedOn,
-                dto.DeliveredOn);
-            return ToTrackingResult(result);
-        }
-
-        private IActionResult ToTrackingResult(OrderTrackingTransitionResult result)
-        {
-            return result.Outcome switch
-            {
-                OrderTrackingTransitionOutcome.Applied or OrderTrackingTransitionOutcome.AlreadyApplied => this.NoContent(),
-                OrderTrackingTransitionOutcome.NotFound => this.NotFound(result.ErrorMessage),
-                OrderTrackingTransitionOutcome.ValidationError => this.BadRequest(result.ErrorMessage),
-                _ => this.Conflict(result.ErrorMessage),
-            };
         }
     }
 }

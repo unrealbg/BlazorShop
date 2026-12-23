@@ -6,5 +6,11 @@ namespace BlazorShop.Domain.Entities.Payment
         Processed,
         Rejected,
         Ignored,
+
+        /// <summary>
+        /// Stripe reports money that the local order cannot accept (or a failure for an order
+        /// already treated as paid). Recorded for an operator; order and stock are left untouched.
+        /// </summary>
+        RequiresAttention,
     }
 }

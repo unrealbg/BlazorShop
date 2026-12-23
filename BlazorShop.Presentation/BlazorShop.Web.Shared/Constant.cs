@@ -46,8 +46,11 @@
             public const string ReviveToke = "authentication/refresh-token";
             public const string Logout = "authentication/logout";
             public const string ChangePassword = "authentication/change-password";
+            public const string RequiredPasswordChange = "authentication/required-password-change";
             public const string ConfirmEmail = "authentication/confirm-email";
             public const string UpdateProfile = "authentication/update-profile";
+            public const string RequestEmailChange = "authentication/change-email/request";
+            public const string ConfirmEmailChange = "authentication/change-email/confirm";
             public const string StartDemo = "demo/sessions";
             public const string EndDemo = "demo/session";
         }
@@ -81,7 +84,6 @@
             public const string Checkout = "cart/checkout";
             public const string Name = "my-cart";
             public const string GetUserOrders = "cart/user/orders";
-            public const string GetAllOrders = "cart/orders";
         }
 
         public static class Administration
@@ -118,6 +120,14 @@
         public static class AdminOrders
         {
             public const string Base = "admin/orders";
+            public const string CancelSuffix = "cancel";
+        }
+
+        public static class AdminPaymentEvents
+        {
+            public const string Base = "admin/payment-events";
+            public const string Count = "admin/payment-events/count";
+            public const string ResolveSuffix = "resolve";
         }
 
         public static class File

@@ -35,6 +35,59 @@ namespace BlazorShop.Domain.Entities.Payment
             return true;
         }
 
+        /// <summary>True when both the order and its payment were cancelled.</summary>
+        public static bool IsCancelled(Order order)
+        {
+            ArgumentNullException.ThrowIfNull(order);
+
+            return order.OrderStatus == OrderStatus.Cancelled
+                && order.PaymentStatus == OrderPaymentStatus.Cancelled;
+        }
+
+        /// <summary>
+        /// Whether an admin may cancel an unpaid, unfulfilled card or bank-transfer order. Card
+        /// orders start as <see cref="OrderStatus.Pending"/> and bank-transfer orders as
+        /// <see cref="OrderStatus.Confirmed"/>, both with payment pending and stock reserved.
+        /// Cash-on-delivery stock is consumed at checkout and has no restock path, so it is refused.
+        /// </summary>
+        public static bool CanCancel(Order order, out string? reason)
+        {
+            ArgumentNullException.ThrowIfNull(order);
+
+            if (order.PaymentMethod == OrderPaymentMethod.CashOnDelivery)
+            {
+                reason = "Cash-on-delivery orders cannot be cancelled here: their stock was already committed at checkout.";
+                return false;
+            }
+
+            if (order.PaymentMethod is not (OrderPaymentMethod.Stripe or OrderPaymentMethod.BankTransfer))
+            {
+                reason = $"Orders with payment method {order.PaymentMethod} cannot be cancelled here.";
+                return false;
+            }
+
+            if (order.PaymentStatus != OrderPaymentStatus.Pending)
+            {
+                reason = $"Only orders awaiting payment can be cancelled. This order's payment is {order.PaymentStatus}.";
+                return false;
+            }
+
+            if (order.FulfillmentStatus != FulfillmentStatus.NotStarted)
+            {
+                reason = $"Orders whose fulfillment has started cannot be cancelled. Fulfillment is {order.FulfillmentStatus}.";
+                return false;
+            }
+
+            if (order.OrderStatus is not (OrderStatus.Pending or OrderStatus.Confirmed))
+            {
+                reason = $"Orders in {order.OrderStatus} state cannot be cancelled.";
+                return false;
+            }
+
+            reason = null;
+            return true;
+        }
+
         public static bool CanTransitionFulfillment(
             FulfillmentStatus current,
             FulfillmentStatus target,

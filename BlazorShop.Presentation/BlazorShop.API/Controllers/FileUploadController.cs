@@ -1,5 +1,6 @@
 ﻿namespace BlazorShop.API.Controllers
 {
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.API.Validation;
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.Services.Contracts.Demo;
@@ -51,6 +52,7 @@
         /// <returns>A message and the URL of the uploaded file.</returns>
         [HttpPost("image")]
         [Authorize(Roles = "Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Upload)]
         [RequestSizeLimit(MaxFileSizeBytes)]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> UploadFile([FromForm] ImageUploadForm form)
@@ -80,10 +82,15 @@
                 }
             }
 
-            var relativeUploadsPath = _demoRequestContext?.IsDemo == true
-                && !string.IsNullOrWhiteSpace(_demoRequestContext.SessionId)
-                    ? Path.Combine("demo", _demoRequestContext.SessionId)
-                    : string.Empty;
+            // Never fall back to the shared uploads root for a demo request without a session folder.
+            var isDemo = _demoRequestContext?.IsDemo == true;
+            var demoSessionId = _demoRequestContext?.SessionId;
+            if (isDemo && string.IsNullOrWhiteSpace(demoSessionId))
+            {
+                return this.BadRequest(new FileUploadResponse(false, "Uploads are unavailable in this demo workspace.", null!));
+            }
+
+            var relativeUploadsPath = isDemo ? Path.Combine("demo", demoSessionId!) : string.Empty;
             var uploadsPath = Path.Combine(_environment.ContentRootPath, "uploads", relativeUploadsPath);
             Directory.CreateDirectory(uploadsPath);
 
@@ -95,9 +102,9 @@
                 await file.CopyToAsync(stream, HttpContext.RequestAborted);
             }
 
-            if (_demoRequestContext?.IsDemo == true && !string.IsNullOrWhiteSpace(_demoRequestContext.SessionId))
+            if (isDemo)
             {
-                _demoSessionManager?.RegisterUploadedFile(_demoRequestContext.SessionId, filePath);
+                _demoSessionManager?.RegisterUploadedFile(demoSessionId!, filePath);
             }
 
             var relativeFileUrl = string.IsNullOrWhiteSpace(relativeUploadsPath)

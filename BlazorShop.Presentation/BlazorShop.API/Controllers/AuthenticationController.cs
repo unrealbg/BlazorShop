@@ -1,6 +1,7 @@
 ﻿namespace BlazorShop.API.Controllers
 {
     using BlazorShop.API.Options;
+    using BlazorShop.API.RateLimiting;
     using BlazorShop.Application.DTOs;
     using System.Security.Claims;
 
@@ -121,6 +122,8 @@
         /// <returns> The result of the change </returns>
         [HttpPost("change-password")]
         [Authorize(Roles = "User, Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Credential)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
         public async Task<IActionResult> ChangePassword([FromBody] ChangePassword dto)
         {
             var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -129,15 +132,57 @@
                 return this.Unauthorized();
             }
 
-            var result = await _authenticationService.ChangePassword(dto, userId);
-            if (!result.Success)
+            Request.Cookies.TryGetValue(GetRefreshTokenCookieName(), out var refreshToken);
+            var result = await _authenticationService.ChangePassword(
+                dto,
+                userId,
+                refreshToken,
+                GetClientIpAddress(),
+                GetUserAgent(),
+                HttpContext.RequestAborted);
+
+            if (result.ClearRefreshCookie)
             {
-                return this.BadRequest(result);
+                DeleteRefreshTokenCookie();
             }
 
-            return this.Ok(result);
+            if (!result.Success)
+            {
+                return this.BadRequest(new ServiceResponse(false, result.Message));
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.RefreshToken))
+            {
+                AppendRefreshTokenCookie(result.RefreshToken);
+            }
+
+            // Additive payload: existing clients keep reading success/message; a client that
+            // continues the session adopts the fresh access token bound to the new stamp.
+            return this.Ok(new ServiceResponse(true, result.Message)
+            {
+                Payload = string.IsNullOrWhiteSpace(result.Token) ? null : new PasswordChangeSession(result.Token),
+            });
         }
 
+
+        /// <summary>
+        /// Completes a password change an administrator required, using the single-use ticket the
+        /// login response returned after verifying the current password. Issues no session.
+        /// </summary>
+        /// <param name="request">The ticket and the current and new passwords.</param>
+        /// <returns>The result of the password change.</returns>
+        [HttpPost("required-password-change")]
+        [AllowAnonymous]
+        [EnableRateLimiting("AuthApi")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> CompleteRequiredPasswordChange([FromBody] CompleteRequiredPasswordChange request)
+        {
+            var result = await _authenticationService.CompleteRequiredPasswordChange(
+                request,
+                GetClientIpAddress(),
+                HttpContext.RequestAborted);
+            return result.Success ? this.Ok(result) : this.BadRequest(result);
+        }
 
         /// <summary>
         ///  Confirm the email of the user
@@ -165,6 +210,7 @@
         /// <returns> The result of the update </returns>
         [HttpPost("update-profile")]
         [Authorize(Roles = "User, Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Credential)]
         public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfile dto)
         {
             var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -175,6 +221,57 @@
 
             var result = await _authenticationService.UpdateProfile(userId, dto);
             return result.Success ? this.Ok(result) : this.BadRequest(result);
+        }
+
+        /// <summary>
+        /// Sends a confirmation link to a new sign-in email after the current password is checked.
+        /// The email changes only when the link is confirmed.
+        /// </summary>
+        [HttpPost("change-email/request")]
+        [Authorize(Roles = "User, Admin")]
+        [UserRateLimit(UserRateLimitPolicies.Credential)]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> RequestEmailChange(
+            [FromBody] RequestEmailChange request,
+            [FromServices] IEmailChangeService emailChangeService,
+            CancellationToken cancellationToken)
+        {
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId))
+            {
+                return this.Unauthorized();
+            }
+
+            return ToEmailChangeResult(await emailChangeService.RequestAsync(userId, request, cancellationToken));
+        }
+
+        /// <summary>
+        /// Confirms a change-email link. Anonymous (the link may be opened on any device); the
+        /// values arrive in the body, never in the URL. Every session of the account ends.
+        /// </summary>
+        [HttpPost("change-email/confirm")]
+        [AllowAnonymous]
+        [EnableRateLimiting("AuthApi")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> ConfirmEmailChange(
+            [FromBody] ConfirmEmailChange request,
+            [FromServices] IEmailChangeService emailChangeService,
+            CancellationToken cancellationToken)
+        {
+            return ToEmailChangeResult(await emailChangeService.ConfirmAsync(request, GetClientIpAddress(), cancellationToken));
+        }
+
+        private IActionResult ToEmailChangeResult(EmailChangeResult result)
+        {
+            var response = new ServiceResponse(result.Success, result.Message);
+            return result.Outcome switch
+            {
+                EmailChangeOutcome.Requested => this.Accepted(response),
+                EmailChangeOutcome.Changed => this.Ok(response),
+                EmailChangeOutcome.Conflict => this.Conflict(response),
+                EmailChangeOutcome.Unavailable => this.StatusCode(StatusCodes.Status503ServiceUnavailable, response),
+                _ => this.BadRequest(response),
+            };
         }
 
         private void AppendRefreshTokenCookie(string refreshToken)
@@ -233,7 +330,11 @@
 
         private static LoginResponse SanitizeLoginResponse(LoginResponse response)
         {
-            return response with { RefreshToken = string.Empty };
+            // The refresh credential travels only in the HttpOnly cookie. A password-change ticket
+            // is returned only on the verified required-change path, never with a token.
+            return response.RequiresPasswordChange
+                ? response with { RefreshToken = string.Empty, Token = string.Empty }
+                : response with { RefreshToken = string.Empty, PasswordChangeTicket = null };
         }
     }
 }

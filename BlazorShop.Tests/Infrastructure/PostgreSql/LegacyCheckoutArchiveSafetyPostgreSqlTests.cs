@@ -50,6 +50,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             {
                 await ResetToPreviousMigrationAsync();
                 await using var context = _database.CreateContext();
+                await AddLaterPaymentProviderEventColumnsAsync(context);
                 var expectedRows = CreateRepresentativeLegacyRows();
                 await InsertLegacyRowsAsync(context, expectedRows);
                 var commerce = await SeedCommerceStateAsync(context);
@@ -79,6 +80,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             {
                 await ResetToPreviousMigrationAsync();
                 await using var context = _database.CreateContext();
+                await AddLaterPaymentProviderEventColumnsAsync(context);
                 var expectedRows = CreateRepresentativeLegacyRows();
                 await InsertLegacyRowsAsync(context, expectedRows);
                 var commerce = await SeedCommerceStateAsync(context);
@@ -240,6 +242,17 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         }
 
         private Task ResetToPreviousMigrationAsync() => ResetSchemaAndMigrateAsync(PreviousMigration);
+
+        // The commerce seed is written through the current EF model, which maps columns added by a
+        // later migration (AddPaymentEventAttention). The historical schema gets them as a shim; the
+        // cleanup drops the whole schema, so the real migration never meets the shim.
+        private static Task AddLaterPaymentProviderEventColumnsAsync(AppDbContext context) =>
+            context.Database.ExecuteSqlRawAsync("""
+                ALTER TABLE "PaymentProviderEvents"
+                    ADD COLUMN IF NOT EXISTS "ResolvedOn" timestamp with time zone,
+                    ADD COLUMN IF NOT EXISTS "ResolvedByUserId" character varying(450),
+                    ADD COLUMN IF NOT EXISTS "ResolutionNote" character varying(2000);
+                """);
 
         private async Task ResetSchemaAndMigrateAsync(string targetMigration)
         {

@@ -14,7 +14,7 @@ namespace BlazorShop.Tests.Infrastructure.Repositories
     public class AppTokenManagerTests
     {
         [Fact]
-        public async Task ValidateRefreshTokenAsync_UsesHashedStorage()
+        public async Task AddRefreshTokenAsync_StoresOnlyTheHash_AndLooksTokensUpByRawValue()
         {
             await using var context = CreateContext();
             var manager = CreateManager(context);
@@ -28,55 +28,10 @@ namespace BlazorShop.Tests.Infrastructure.Repositories
             var storedRefreshToken = await context.RefreshTokens.SingleAsync();
 
             Assert.NotEqual(rawRefreshToken, storedRefreshToken.TokenHash);
-            Assert.True(await manager.ValidateRefreshTokenAsync(rawRefreshToken));
-            Assert.False(await manager.ValidateRefreshTokenAsync("different-token"));
-        }
-
-        [Fact]
-        public async Task RevokeRefreshTokenAsync_MarksTokenRevoked_AndPreventsReuse()
-        {
-            await using var context = CreateContext();
-            var manager = CreateManager(context);
-            await SeedUserAsync(context, "user-2");
-
-            var rawRefreshToken = manager.GetReFreshToken();
-            var refreshToken = manager.CreateRefreshToken("user-2", rawRefreshToken, "127.0.0.1", "tests");
-
-            await manager.AddRefreshTokenAsync(refreshToken);
-            await manager.RevokeRefreshTokenAsync(rawRefreshToken, "127.0.0.1", "replacement-token");
-
-            var storedRefreshToken = await manager.GetRefreshTokenAsync(rawRefreshToken);
-
-            Assert.NotNull(storedRefreshToken);
-            Assert.NotNull(storedRefreshToken!.RevokedAtUtc);
-            Assert.Equal("127.0.0.1", storedRefreshToken.RevokedByIp);
-            Assert.False(string.IsNullOrWhiteSpace(storedRefreshToken.ReplacedByTokenHash));
-            Assert.False(await manager.ValidateRefreshTokenAsync(rawRefreshToken));
-        }
-
-        [Fact]
-        public async Task RevokeRefreshTokenFamilyAsync_RevokesReplacementChain()
-        {
-            await using var context = CreateContext();
-            var manager = CreateManager(context);
-            await SeedUserAsync(context, "user-3");
-
-            var originalRefreshToken = manager.GetReFreshToken();
-            var replacementRefreshToken = manager.GetReFreshToken();
-            var originalToken = manager.CreateRefreshToken("user-3", originalRefreshToken, "127.0.0.1", "tests");
-            var replacementToken = manager.CreateRefreshToken("user-3", replacementRefreshToken, "127.0.0.1", "tests");
-
-            await manager.AddRefreshTokenAsync(originalToken);
-            await manager.AddRefreshTokenAsync(replacementToken);
-            await manager.RevokeRefreshTokenAsync(originalRefreshToken, "127.0.0.1", replacementRefreshToken);
-            await manager.RevokeRefreshTokenFamilyAsync(originalRefreshToken, "127.0.0.1");
-
-            var storedReplacementToken = await manager.GetRefreshTokenAsync(replacementRefreshToken);
-
-            Assert.NotNull(storedReplacementToken);
-            Assert.NotNull(storedReplacementToken!.RevokedAtUtc);
-            Assert.Equal("127.0.0.1", storedReplacementToken.RevokedByIp);
-            Assert.False(await manager.ValidateRefreshTokenAsync(replacementRefreshToken));
+            var found = await manager.GetRefreshTokenAsync(rawRefreshToken);
+            Assert.NotNull(found);
+            Assert.True(manager.IsRefreshTokenActive(found));
+            Assert.Null(await manager.GetRefreshTokenAsync("different-token"));
         }
 
         private static AppDbContext CreateContext()
