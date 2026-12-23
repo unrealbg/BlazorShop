@@ -34,8 +34,11 @@ module.exports = {
             surface: "var(--obs-chrome-surface)",
             hover: "var(--obs-chrome-hover)",
             border: "var(--obs-chrome-border)",
+            "border-strong": "var(--obs-chrome-border-strong)",
             ink: "var(--obs-chrome-ink)",
-            muted: "var(--obs-chrome-muted)"
+            muted: "var(--obs-chrome-muted)",
+            accent: "var(--obs-chrome-accent)",
+            success: "var(--obs-chrome-success)"
           },
           canvas: "var(--obs-canvas)",
           surface: { DEFAULT: "var(--obs-surface)", subtle: "var(--obs-surface-subtle)" },
@@ -51,10 +54,10 @@ module.exports = {
             soft: "var(--obs-accent-soft)",
             ring: "var(--obs-accent-ring)"
           },
-          success: { DEFAULT: "var(--obs-success)", bg: "var(--obs-success-bg)", border: "var(--obs-success-border)" },
-          warning: { DEFAULT: "var(--obs-warning)", bg: "var(--obs-warning-bg)", border: "var(--obs-warning-border)" },
-          danger: { DEFAULT: "var(--obs-danger)", bg: "var(--obs-danger-bg)", border: "var(--obs-danger-border)" },
-          info: { DEFAULT: "var(--obs-info)", bg: "var(--obs-info-bg)", border: "var(--obs-info-border)" }
+          success: { DEFAULT: "var(--obs-success)", bg: "var(--obs-success-bg)", border: "var(--obs-success-border)", ink: "var(--obs-success-ink)" },
+          warning: { DEFAULT: "var(--obs-warning)", bg: "var(--obs-warning-bg)", border: "var(--obs-warning-border)", ink: "var(--obs-warning-ink)" },
+          danger: { DEFAULT: "var(--obs-danger)", bg: "var(--obs-danger-bg)", border: "var(--obs-danger-border)", ink: "var(--obs-danger-ink)" },
+          info: { DEFAULT: "var(--obs-info)", bg: "var(--obs-info-bg)", border: "var(--obs-info-border)", ink: "var(--obs-info-ink)" }
         },
         brand: {
           50:  '#f5f7fb',

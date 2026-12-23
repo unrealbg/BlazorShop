@@ -43,6 +43,51 @@ public sealed class ObsidianTokensTests
         Assert.Equal(defined.Order(StringComparer.Ordinal), mapped.Order(StringComparer.Ordinal));
     }
 
+    [Theory]
+    [InlineData("success-ink", "success-bg", "surface", "canvas")]
+    [InlineData("warning-ink", "warning-bg", "surface", "canvas")]
+    [InlineData("danger-ink", "danger-bg", "surface", "canvas")]
+    [InlineData("info-ink", "info-bg", "surface", "canvas")]
+    [InlineData("ink-secondary", "surface", "surface-subtle", "canvas")]
+    [InlineData("accent-hover", "accent-soft", "surface", "canvas")]
+    [InlineData("chrome-ink", "chrome-bg", "chrome-surface", "chrome-hover")]
+    [InlineData("chrome-muted", "chrome-bg", "chrome-surface", "chrome-hover")]
+    [InlineData("chrome-accent", "chrome-bg", "chrome-surface", "chrome-hover")]
+    public void TextTokens_MeetWcagAaOnTheirSurfaces(string text, params string[] surfaces)
+    {
+        var css = Read(Tokens);
+
+        Assert.All(surfaces, surface => Assert.True(
+            Contrast(css, text, surface) >= 4.5,
+            $"--obs-{text} on --obs-{surface} is {Contrast(css, text, surface):0.00}:1"));
+    }
+
+    [Fact]
+    public void Storefront_PreloadsAndUsesTheTokenFont()
+    {
+        const string storefront = "BlazorShop.Presentation/BlazorShop.Storefront/";
+
+        Assert.Contains("rel=\"preload\" href=\"fonts/InterVariable.woff2\" as=\"font\" type=\"font/woff2\" crossorigin", Read(storefront + "App.razor"));
+        Assert.Contains("font-family: var(--obs-font-sans);", Read(storefront + "wwwroot/css/ui-v2-storefront.css"));
+    }
+
+    private static double Contrast(string css, string first, string second)
+    {
+        var luminances = new[] { Luminance(css, first), Luminance(css, second) };
+        return (luminances.Max() + 0.05) / (luminances.Min() + 0.05);
+    }
+
+    private static double Luminance(string css, string token)
+    {
+        var match = Regex.Match(css, $"--obs-{token}: #(?<hex>[0-9A-F]{{6}});");
+        Assert.True(match.Success, $"--obs-{token} must be a six-digit hex colour.");
+        var channels = Convert.FromHexString(match.Groups["hex"].Value)
+            .Select(value => value / 255d)
+            .Select(value => value <= 0.04045 ? value / 12.92 : Math.Pow((value + 0.055) / 1.055, 2.4))
+            .ToArray();
+        return (0.2126 * channels[0]) + (0.7152 * channels[1]) + (0.0722 * channels[2]);
+    }
+
     private static string Read(string path) => File.ReadAllText(Path.Combine(Root(), path));
 
     private static string Root()

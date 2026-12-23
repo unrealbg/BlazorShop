@@ -20,6 +20,10 @@
   --obs-chrome-border: #262C36;
   --obs-chrome-ink: #F3F4F6;
   --obs-chrome-muted: #9CA3AF;
+  /* Chrome-only variants: cobalt text and field borders need more light on #0E1116 */
+  --obs-chrome-border-strong: #6B7280;
+  --obs-chrome-accent: #60A5FA;
+  --obs-chrome-success: #34D399;
 
   /* Light gallery and workspace surfaces */
   --obs-canvas: #F4F5F7;
@@ -39,19 +43,23 @@
   --obs-accent-soft: #EFF6FF;
   --obs-accent-ring: rgba(37, 99, 235, 0.28);
 
-  /* Semantic statuses */
+  /* Semantic statuses. Use -ink for text; the base colours are for icons, dots and borders */
   --obs-success: #059669;
   --obs-success-bg: #ECFDF5;
   --obs-success-border: #A7F3D0;
+  --obs-success-ink: #047857;
   --obs-warning: #D97706;
   --obs-warning-bg: #FFFBEB;
   --obs-warning-border: #FDE68A;
+  --obs-warning-ink: #92400E;
   --obs-danger: #DC2626;
   --obs-danger-bg: #FEF2F2;
   --obs-danger-border: #FECACA;
+  --obs-danger-ink: #B91C1C;
   --obs-info: #0284C7;
   --obs-info-bg: #F0F9FF;
   --obs-info-border: #BAE6FD;
+  --obs-info-ink: #0369A1;
 
   /* Geometry and depth */
   --obs-radius-sm: 6px;

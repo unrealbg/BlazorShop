@@ -1,0 +1,19 @@
+@using BlazorShop.Application.Options
+@using Microsoft.Extensions.Options
+@inject IOptions<DemoOptions> DemoOptions
+
+@if (HttpContext?.Request.Cookies.ContainsKey(DemoOptions.Value.CookieName) == true)
+{
+    <aside class="bs-v2-demo-strip" aria-label="Demo session">
+        <p class="bs-v2-container">
+            <span class="bs-v2-demo-dot" aria-hidden="true"></span>
+            <strong>Demo workspace</strong>
+            <span>Changes are temporary and reset on logout.</span>
+        </p>
+    </aside>
+}
+
+@code {
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+}

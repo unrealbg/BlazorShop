@@ -53,7 +53,7 @@ else if (_product is not null)
 
                 <h1 id="product-title">@_product.Name</h1>
                 <p class="bs-v2-detail-price-label">@PrimaryPriceLabel</p>
-                <p class="bs-v2-detail-price">€ @_product.Price</p>
+                <p class="bs-v2-detail-price obs-num">€ @_product.Price</p>
                 <p class="bs-v2-detail-variant-summary">@(_product.Variants.Count() == 1 ? "1 option" : VariantSummary)</p>
 
                 @if (!string.IsNullOrWhiteSpace(_product.Description))
@@ -111,7 +111,7 @@ else if (_product is not null)
                                 <li>
                                     <strong>@variant.SizeValue</strong>
                                     <span>@ScaleLabel(variant.SizeScale)</span>
-                                    <span>€ @(variant.Price ?? _product.Price)</span>
+                                    <span class="obs-num">€ @(variant.Price ?? _product.Price)</span>
                                 </li>
                             }
                         </ul>

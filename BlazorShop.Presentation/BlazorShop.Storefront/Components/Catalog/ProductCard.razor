@@ -51,7 +51,7 @@
             <h2 class="bs-v2-product-title">@Product.Name</h2>
         }
 
-        <div class="bs-v2-product-price"><span>@PriceLabel</span> € @Product.Price</div>
+        <div class="bs-v2-product-price"><span class="bs-v2-product-price-label">@PriceLabel</span> <span class="obs-num">€ @Product.Price</span></div>
         <p class="bs-v2-product-description">@Truncate(Product.Description)</p>
         @if (Product.HasVariants)
         {
