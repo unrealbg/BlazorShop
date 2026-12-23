@@ -1,6 +1,27 @@
 # R09 production recovery qualification
 
-R09 remains **PARTIALLY VERIFIED**. Production release and deployment remain **NO-GO** pending a separate approval. The hosted rehearsal uses synthetic data, localhost edge traffic and reconstructed baseline images.
+R09 remains **PARTIALLY VERIFIED**. Production release and deployment remain **NO-GO** until the remaining gates below pass and the owner gives a separate approval. The hosted rehearsal uses synthetic data, localhost edge traffic and reconstructed baseline images.
+
+The production baseline is confirmed as `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`), with a caveat for the API image: see [Confirmed production baseline](r09-vps-version-evidence.md#confirmed-production-baseline-2026-12-23).
+
+## Remaining gates
+
+Each gate needs its own approved scope. Passing both does not approve a deployment.
+
+| Gate | Status | Passes when |
+|---|---|---|
+| Aggregate SQL qualification on the production database | **OPEN** | [The aggregate SQL](../rehearsal/recovery-preflight.sql) has run with an approved read-only role, and every signal under [Aggregate SQL and stop criteria](#aggregate-sql-and-stop-criteria) is clear or has an approved resolution. |
+| Restore and upgrade verification from a real production backup | **OPEN** | In an isolated namespace, a real backup has been restored, upgraded to the exact release target, and restored again with the archived production images. Measured recovery time and data-loss window meet the RTO and RPO approved by the owner. |
+
+## Rollback image requirement
+
+The running API image was built before `94fa210` and `f40b870` were committed, and its exact source is not proven. Rollback must therefore not depend on a rebuild:
+
+1. Before any cutover, archive the exact API, Storefront and Web images that production runs, identified by image ID. This export needs separate authorization, as described under [Proposed production evidence collection](#proposed-production-evidence-collection).
+2. Record the archive hashes, and load the archive in the restore namespace. Verify that the loaded image IDs equal the recorded ones.
+3. Roll back by starting those archived images with the restored checkpoint. An API image rebuilt from `f40b870` or `5c4f55d` does not satisfy this requirement.
+
+Until that archive exists and has been verified, the "unknown image provenance" stop criterion below applies.
 
 ## Recovery evidence
 
@@ -16,7 +37,7 @@ Obtain separate written approval for the exact host, services, role, command lis
 
 1. Identify the exact Compose project and containers through the approved service inventory. Read each container's image ID using a narrow formatted inspect. Read only image IDs, creation timestamps, platform, RepoDigests and the OCI source/revision labels from image metadata. Record each digest type. Verify mount names and destinations without reading contents or dumping the container environment.
 2. Compare the IDs and migration catalog to prior evidence. Look up an existing protected original image export or immutable registry reference, verified backup manifest and provenance. Record archive hash, source-to-image evidence, retention and recovery access. If an original image must be exported, stop and request separate authorization for the export and its protected destination.
-3. With an approved read-only database role, run [the aggregate SQL](../rehearsal/recovery-preflight.sql) against the identified database and schema. Retain output in the restricted evidence store. Share only approval status or non-sensitive aggregate conclusions. Use the documented five migration IDs as the expected baseline. Do not run the script as a substitute for identifying the database.
+3. With an approved read-only database role, run [the aggregate SQL](../rehearsal/recovery-preflight.sql) against the identified database and schema. Retain output in the restricted evidence store. Share only approval status or non-sensitive aggregate conclusions. Use the five migration IDs of the confirmed baseline as the expected history. Do not run the script as a substitute for identifying the database.
 4. Collect existence and access attestations for the protected deployment inputs, database, uploads, key ring and rollback images. Keep connection strings, rendered Compose environments, key material, user data and dumps out of GitHub Actions. Stop on changed identity, missing required artifacts, unapproved scope or unsafe outputs.
 
 ## Aggregate SQL and stop criteria
