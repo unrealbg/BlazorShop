@@ -1,6 +1,6 @@
 # Establishing the deployed VPS version (R09, read-only)
 
-R09 is **PARTIALLY VERIFIED**. The deployed version is no longer unknown: on 2026-12-23 the owner confirmed `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`) as the production baseline, from evidence collected with the procedure below. [Gate 1 and Gate 2](r09-production-recovery-qualification.md#remaining-gates) have passed, but production release and deployment remain **NO-GO**, pending the items [still required before a deployment](r09-production-recovery-qualification.md#still-required-before-a-deployment). The procedure only reads; it changes nothing on the VPS.
+Production has run `8253a5a` since the [R09 cutover on 2026-12-23](r09-production-recovery-qualification.md#production-cutover-2026-12-23). Before it, the owner confirmed `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`) as the production baseline, from evidence collected with the procedure below. The confirmed baseline and the API image caveat describe that pre-cutover deployment. The procedure only reads; it changes nothing on the VPS.
 
 ## Confirmed production baseline (2026-12-23)
 
@@ -16,14 +16,14 @@ This is an owner decision based on consistent evidence. It does not prove the pr
 
 ### API image caveat
 
-The running Storefront and Web images were built shortly after `f40b870` was committed. The running API image was built about 22 minutes earlier, and about 6 minutes before its parent `94fa210` was committed. It therefore cannot come from a clean checkout of either commit. It is consistent with the preceding commit `5c4f55d`, or with a working tree that already held some of the later changes; the evidence cannot tell these apart.
+The pre-cutover Storefront and Web images were built shortly after `f40b870` was committed. The pre-cutover API image was built about 22 minutes earlier, and about 6 minutes before its parent `94fa210` was committed. It therefore cannot come from a clean checkout of either commit. It is consistent with the preceding commit `5c4f55d`, or with a working tree that already held some of the later changes; the evidence cannot tell these apart.
 
 Between `5c4f55d` and `f40b870` the tracked API build inputs differ in two lines:
 
 - `BlazorShop.Application/DependencyInjection.cs` adds the `IMetricsService` registration;
 - `CartController` returns an empty list instead of `404` from the all-orders endpoint when there are no orders.
 
-There is no migration or schema difference, so the caveat does not change the upgrade baseline. It does change the rollback procedure: **a production rollback must restore the exact API image that is running now, from a verified archive of that image. An API image rebuilt from `f40b870` is not an equivalent replacement.** Verified archives of the running API, Storefront and Web images now exist in the restricted private ops store. See the [rollback image requirement](r09-production-recovery-qualification.md#rollback-image-requirement).
+There is no migration or schema difference, so the caveat does not change the upgrade baseline. It does change the rollback procedure: **a rollback to the baseline must restore the exact API image that ran before the cutover, from a verified archive of that image. An API image rebuilt from `f40b870` is not an equivalent replacement.** Verified archives of the pre-cutover API, Storefront and Web images now exist in the restricted private ops store. See the [rollback image requirement](r09-production-recovery-qualification.md#rollback-image-requirement).
 
 ## Why a checkout SHA is not enough
 
@@ -101,9 +101,9 @@ Run it in a full clone; shallow clones are refused. The matcher behaves as follo
 
 From the candidates, the image times and the checkout state, the owner confirms one baseline commit and records the evidence.
 
-This step is complete for the current deployment: see [Confirmed production baseline](#confirmed-production-baseline-2026-12-23). The existing [`candidate-f40b870`](../rehearsal/baselines/candidate-f40b870.env) profile already pins that commit, its five migrations and the matching `historical-5` fixture, so no separate `vps.env` profile is needed.
+This step was completed for the pre-cutover deployment: see [Confirmed production baseline](#confirmed-production-baseline-2026-12-23). The existing [`candidate-f40b870`](../rehearsal/baselines/candidate-f40b870.env) profile already pins that commit, its five migrations and the matching `historical-5` fixture, so no separate `vps.env` profile is needed.
 
-If the deployment changes, collect new evidence and repeat the decision. For a baseline that no reviewed profile covers:
+If a deployed version is unknown again, collect new evidence and repeat the decision. For a baseline that no reviewed profile covers:
 
 1. add a profile in `rehearsal/baselines/` with that commit, its migration count and head, and a fixture name;
 2. add a seed and assertions that match that schema (the historical `historical-5` fixture covers only the 5-migration schema);
