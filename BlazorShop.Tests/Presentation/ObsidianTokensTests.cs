@@ -50,6 +50,8 @@ public sealed class ObsidianTokensTests
     [InlineData("info-ink", "info-bg", "surface", "canvas")]
     [InlineData("ink-secondary", "surface", "surface-subtle", "canvas")]
     [InlineData("accent-hover", "accent-soft", "surface", "canvas")]
+    [InlineData("accent", "surface", "canvas")]
+    [InlineData("surface", "accent", "accent-hover")]
     [InlineData("chrome-ink", "chrome-bg", "chrome-surface", "chrome-hover")]
     [InlineData("chrome-muted", "chrome-bg", "chrome-surface", "chrome-hover")]
     [InlineData("chrome-accent", "chrome-bg", "chrome-surface", "chrome-hover")]
