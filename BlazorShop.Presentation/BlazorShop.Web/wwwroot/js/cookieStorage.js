@@ -2,6 +2,7 @@ import { cartCookieDomain } from "./cartCookieConfig.js";
 
 const cartCookieName = "my-cart";
 const cartLifetimeDays = 30;
+const cartCookieAttributes = `; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
 const sharedCartDomain = resolveSharedCartDomain(cartCookieDomain);
 
 adoptSharedCartCookie();
@@ -21,7 +22,7 @@ function readRawCartCookies() {
 }
 
 function expireHostOnlyCartCookie() {
-  document.cookie = `${cartCookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+  document.cookie = `${cartCookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${cartCookieAttributes}`;
 }
 
 // Host-only carts written before the shared domain was configured would shadow the shared cart.
@@ -33,15 +34,17 @@ function adoptSharedCartCookie() {
   expireHostOnlyCartCookie();
   if (readRawCartCookies().length === 0) {
     const expires = new Date(Date.now() + cartLifetimeDays * 24 * 60 * 60 * 1000).toUTCString();
-    document.cookie = `${cartCookieName}=${existing[0]}; expires=${expires}; path=/; domain=${sharedCartDomain}`;
+    document.cookie = `${cartCookieName}=${existing[0]}; expires=${expires}; path=/; domain=${sharedCartDomain}${cartCookieAttributes}`;
   }
 }
 
-// Clears the host-only cart copy and returns the domain attribute for the shared one.
-function prepareCookieDomain(name) {
-  if (name !== cartCookieName || !sharedCartDomain) return "";
+// Returns the extra attributes for the cart cookie and clears its host-only copy when it is shared.
+// Other cookies are left unchanged.
+function prepareCartCookieAttributes(name) {
+  if (name !== cartCookieName) return "";
+  if (!sharedCartDomain) return cartCookieAttributes;
   expireHostOnlyCartCookie();
-  return `; domain=${sharedCartDomain}`;
+  return `; domain=${sharedCartDomain}${cartCookieAttributes}`;
 }
 
 export function setCookie(name, value, days = 0, path = "/") {
@@ -57,7 +60,7 @@ export function setCookie(name, value, days = 0, path = "/") {
     expires = "; expires=" + date.toUTCString();
   }
 
-  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}${expires}; path=${path}${prepareCookieDomain(name)}`;
+  document.cookie = `${encodeURIComponent(name)}=${encodeURIComponent(value)}${expires}; path=${path}${prepareCartCookieAttributes(name)}`;
 }
 
 export function getCookie(name) {
@@ -91,5 +94,5 @@ export function removeCookie(name, path = "/") {
     return;
   }
 
-  document.cookie = `${encodeURIComponent(name)}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${path}${prepareCookieDomain(name)}`;
+  document.cookie = `${encodeURIComponent(name)}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${path}${prepareCartCookieAttributes(name)}`;
 }

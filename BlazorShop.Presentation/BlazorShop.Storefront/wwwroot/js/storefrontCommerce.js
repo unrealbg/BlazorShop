@@ -1,6 +1,7 @@
 (function () {
   const cartCookieName = "my-cart";
   const cartCookieDomain = resolveCartCookieDomain(document.currentScript?.dataset.cartCookieDomain);
+  const cartCookieAttributes = `; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
   const maxCookieQuantity = 2147483647; // Existing ProcessCart.Quantity / checkout Int32 contract.
   const buttonSelector = "[data-storefront-add-to-cart]";
   const badgeSelector = "[data-storefront-cart-badge]";
@@ -39,11 +40,11 @@
       expireHostOnlyCartCookie();
     }
     const domain = cartCookieDomain ? `; domain=${cartCookieDomain}` : "";
-    document.cookie = `${encodeURIComponent(cartCookieName)}=${value}; expires=${expires}; path=/${domain}`;
+    document.cookie = `${encodeURIComponent(cartCookieName)}=${value}; expires=${expires}; path=/${domain}${cartCookieAttributes}`;
   }
 
   function expireHostOnlyCartCookie() {
-    document.cookie = `${encodeURIComponent(cartCookieName)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/`;
+    document.cookie = `${encodeURIComponent(cartCookieName)}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/${cartCookieAttributes}`;
   }
 
   // Host-only carts written before the shared domain was configured would shadow the shared cart.

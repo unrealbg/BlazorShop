@@ -31,13 +31,14 @@ public sealed class CartCookieHostTests : PageTest
             await AddToCartAsync(shopHost);
 
             var cookie = Assert.Single(await CartCookiesAsync());
-            Assert.Equal(SharedDomain, cookie.Domain);
+            AssertCartAttributes(cookie, SharedDomain);
             var clientCart = await ReadClientCartAsync();
             Assert.Contains(ProductId, clientCart);
             Assert.Contains("\"Quantity\":2", clientCart);
             Assert.Equal(clientCart, await ReadClientBadgeAsync());
 
             await InvokeClientStorageAsync($"setCookie('{CartName}', '[{{\"ProductId\":\"{ProductId}\",\"Quantity\":5}}]', 30)");
+            AssertCartAttributes(Assert.Single(await CartCookiesAsync()), SharedDomain);
             await Page.GotoAsync($"https://{shopHost}/");
             await Expect(Page.Locator("[data-storefront-cart-badge]")).ToHaveTextAsync("5");
 
@@ -62,13 +63,13 @@ public sealed class CartCookieHostTests : PageTest
         await AddHostOnlyCartAsync(ShopHost);
         await Page.GotoAsync($"https://{ShopHost}/");
         await Expect(Page.Locator("[data-storefront-cart-badge]")).ToHaveTextAsync("7");
-        Assert.Equal(SharedDomain, Assert.Single(await CartCookiesAsync()).Domain);
+        AssertCartAttributes(Assert.Single(await CartCookiesAsync()), SharedDomain);
         Assert.Contains(LegacyProductId, await ReadClientCartAsync());
 
         await Context.ClearCookiesAsync();
         await AddHostOnlyCartAsync(AccountHost);
         Assert.Contains(LegacyProductId, await ReadClientCartAsync());
-        Assert.Equal(SharedDomain, Assert.Single(await CartCookiesAsync()).Domain);
+        AssertCartAttributes(Assert.Single(await CartCookiesAsync()), SharedDomain);
 
         await Context.ClearCookiesAsync();
         await AddHostOnlyCartAsync(ShopHost);
@@ -103,12 +104,14 @@ public sealed class CartCookieHostTests : PageTest
             await ServeHostsAsync(domain);
 
             await AddToCartAsync(host);
-            Assert.Equal(host, Assert.Single(await CartCookiesAsync()).Domain);
+            AssertCartAttributes(Assert.Single(await CartCookiesAsync()), host);
             Assert.Contains(ProductId, await ReadClientCartAsync(host));
             Assert.Null(await ReadClientCartAsync());
 
             await InvokeClientStorageAsync($"setCookie('{CartName}', '[{{\"ProductId\":\"{ProductId}\",\"Quantity\":3}}]', 30)", host);
-            Assert.Equal(host, Assert.Single(await CartCookiesAsync()).Domain);
+            AssertCartAttributes(Assert.Single(await CartCookiesAsync()), host);
+            await InvokeClientStorageAsync("setCookie('other', '1', 30)", host);
+            Assert.False(Assert.Single(await Context.CookiesAsync(), cookie => cookie.Name == "other").Secure);
             await InvokeClientStorageAsync($"removeCookie('{CartName}')", host);
             Assert.Empty(await CartCookiesAsync());
         }
@@ -164,7 +167,7 @@ public sealed class CartCookieHostTests : PageTest
 
     private async Task AddToCartAsync(string host)
     {
-        await Page.GotoAsync($"https://{host}/");
+        await Page.GotoAsync($"{Origin(host)}/");
         await Page.Locator("[data-storefront-add-to-cart]").ClickAsync();
     }
 
@@ -173,7 +176,7 @@ public sealed class CartCookieHostTests : PageTest
 
     private async Task<string?> InvokeClientStorageAsync(string call, string host = AccountHost)
     {
-        await Page.GotoAsync($"https://{host}/client");
+        await Page.GotoAsync($"{Origin(host)}/client");
         return await Page.EvaluateAsync<string?>($"async () => (await import('/js/cookieStorage.js')).{call} ?? null");
     }
 
@@ -183,11 +186,34 @@ public sealed class CartCookieHostTests : PageTest
         return await Page.EvaluateAsync<string?>("async () => (await import('/js/cartBadge.js')).getCartCookie()");
     }
 
-    private Task AddHostOnlyCartAsync(string host)
-        => Context.AddCookiesAsync([new Cookie { Name = CartName, Url = $"https://{host}/", Value = CartValue(LegacyProductId, 7) }]);
+    // Same statement as the previous release: no Domain, SameSite or Secure. Playwright would add Secure for an https URL.
+    private async Task AddHostOnlyCartAsync(string host)
+    {
+        await Page.GotoAsync($"https://{host}/client");
+        await Page.EvaluateAsync(
+            "value => { document.cookie = `my-cart=${value}; expires=${new Date(Date.now() + 864e5).toUTCString()}; path=/`; }",
+            CartValue(LegacyProductId, 7));
+        Assert.False(Assert.Single(await CartCookiesAsync(), cookie => cookie.Domain == host).Secure);
+    }
 
     private Task AddSharedCartAsync()
         => Context.AddCookiesAsync([new Cookie { Name = CartName, Domain = SharedDomain, Path = "/", Value = CartValue(ProductId, 1) }]);
+
+    private void AssertCartAttributes(BrowserContextCookiesResult cookie, string domain)
+    {
+        Assert.Equal(domain, cookie.Domain);
+        Assert.Equal("/", cookie.Path);
+        Assert.Equal(domain != "localhost", cookie.Secure);
+
+        // Playwright's WebKit on Windows reports None for every cookie, including explicit Lax and Strict ones.
+        if (!(BrowserName == "webkit" && OperatingSystem.IsWindows()))
+        {
+            Assert.Equal(SameSiteAttribute.Lax, cookie.SameSite);
+        }
+    }
+
+    // localhost runs over plain HTTP to prove that the cart does not depend on Secure cookies.
+    private static string Origin(string host) => host == "localhost" ? "http://localhost" : $"https://{host}";
 
     private static string CartValue(string productId, int quantity)
         => Uri.EscapeDataString($"[{{\"ProductId\":\"{productId}\",\"Quantity\":{quantity}}}]");
