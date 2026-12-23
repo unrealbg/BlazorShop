@@ -1,6 +1,6 @@
 # Establishing the deployed VPS version (R09, read-only)
 
-R09 is **PARTIALLY VERIFIED**. The deployed version is no longer unknown: on 2026-12-23 the owner confirmed `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`) as the production baseline, from evidence collected with the procedure below. Production release and deployment remain **NO-GO** until the [remaining gates](r09-production-recovery-qualification.md#remaining-gates) pass. The procedure only reads; it changes nothing on the VPS.
+R09 is **PARTIALLY VERIFIED**. The deployed version is no longer unknown: on 2026-12-23 the owner confirmed `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`) as the production baseline, from evidence collected with the procedure below. [Gate 1 and Gate 2](r09-production-recovery-qualification.md#remaining-gates) have passed, but production release and deployment remain **NO-GO**, pending the items [still required before a deployment](r09-production-recovery-qualification.md#still-required-before-a-deployment). The procedure only reads; it changes nothing on the VPS.
 
 ## Confirmed production baseline (2026-12-23)
 
@@ -23,7 +23,7 @@ Between `5c4f55d` and `f40b870` the tracked API build inputs differ in two lines
 - `BlazorShop.Application/DependencyInjection.cs` adds the `IMetricsService` registration;
 - `CartController` returns an empty list instead of `404` from the all-orders endpoint when there are no orders.
 
-There is no migration or schema difference, so the caveat does not change the upgrade baseline. It does change the rollback procedure: **a production rollback must restore the exact API image that is running now, from a verified archive of that image. An API image rebuilt from `f40b870` is not an equivalent replacement.** See the [rollback image requirement](r09-production-recovery-qualification.md#rollback-image-requirement).
+There is no migration or schema difference, so the caveat does not change the upgrade baseline. It does change the rollback procedure: **a production rollback must restore the exact API image that is running now, from a verified archive of that image. An API image rebuilt from `f40b870` is not an equivalent replacement.** Verified archives of the running API, Storefront and Web images now exist in the restricted private ops store. See the [rollback image requirement](r09-production-recovery-qualification.md#rollback-image-requirement).
 
 ## Why a checkout SHA is not enough
 
