@@ -30,7 +30,7 @@
         <section class="bs-panel p-6">
             <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                    <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Recent orders</p>
+                    <p class="v2-label">Recent orders</p>
                     <h2 class="mt-2 text-2xl font-bold text-slate-950">Latest activity</h2>
                 </div>
                 <a href="/account/orders" class="bs-button bs-button-secondary">Open all orders</a>
@@ -38,18 +38,18 @@
 
             @if (_loadingOrders)
             {
-                <div class="mt-5 rounded-3xl border border-slate-200 bg-slate-50 px-5 py-8 text-center text-sm text-slate-600">Loading your orders...</div>
+                <div class="mt-5 v2-box text-center text-sm text-slate-600">Loading your orders...</div>
             }
             else if (!string.IsNullOrWhiteSpace(_ordersError))
             {
-                <div class="mt-5 rounded-3xl border border-red-200 bg-red-50 px-5 py-8 text-center text-sm text-red-700">
+                <div class="mt-5 v2-notice v2-notice-error text-center">
                     <div>@_ordersError</div>
                     <button type="button" class="bs-button bs-button-primary mt-4" @onclick="RetryLoadOrdersAsync">Retry</button>
                 </div>
             }
             else if (_recentOrders.Count == 0)
             {
-                <div class="mt-5 rounded-3xl border border-slate-200 bg-slate-50 px-5 py-8">
+                <div class="mt-5 v2-box">
                     <p class="text-lg font-semibold text-slate-950">No orders yet</p>
                     <p class="mt-2 text-sm leading-6 text-slate-600">Completed storefront checkout will place confirmed orders here for later tracking.</p>
                     <a href="@ShopHref" class="bs-button bs-button-ghost mt-4">Open storefront</a>
@@ -60,21 +60,21 @@
                 <div class="mt-5 space-y-3">
                     @foreach (var order in _recentOrders)
                     {
-                        <article class="rounded-3xl border border-slate-200 bg-white/90 px-5 py-4 shadow-sm shadow-slate-200/60">
+                        <article class="v2-box">
                             <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                                 <div>
                                     <div class="flex flex-wrap items-center gap-3">
                                         <h3 class="text-lg font-bold text-slate-950">@order.Reference</h3>
-                                        <span class="bs-chip">Order: @order.OrderStatus</span>
-                                        <span class="bs-chip">Payment: @order.PaymentStatus</span>
-                                        <span class="bs-chip">Fulfillment: @order.FulfillmentStatus</span>
+                                        <span class="@StatusTone.For(order.OrderStatus)">Order: @order.OrderStatus</span>
+                                        <span class="@StatusTone.For(order.PaymentStatus)">Payment: @order.PaymentStatus</span>
+                                        <span class="@StatusTone.For(order.FulfillmentStatus)">Fulfillment: @order.FulfillmentStatus</span>
                                     </div>
                                     <p class="mt-2 text-sm leading-6 text-slate-600">Placed @order.CreatedOn.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</p>
                                 </div>
 
                                 <div class="text-sm text-slate-600 lg:text-right">
-                                    <div>Total: <span class="font-semibold text-slate-950">@order.Currency @order.TotalAmount.ToString("F2")</span></div>
-                                    <div class="mt-1">Items: <span class="font-semibold text-slate-950">@order.Lines.Sum(line => line.Quantity)</span></div>
+                                    <div>Total: <span class="obs-num whitespace-nowrap font-semibold text-slate-950">@order.Currency @order.TotalAmount.ToString("F2")</span></div>
+                                    <div class="mt-1">Items: <span class="obs-num font-semibold text-slate-950">@order.Lines.Sum(line => line.Quantity)</span></div>
                                 </div>
                             </div>
 
@@ -95,7 +95,7 @@
             <section class="bs-panel-soft p-6">
                 <div class="flex items-start justify-between gap-4">
                     <div>
-                        <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Profile summary</p>
+                        <p class="v2-label">Profile summary</p>
                         <h2 class="mt-2 text-2xl font-bold text-slate-950">@DisplayName</h2>
                     </div>
                     @if (_isAdmin)
@@ -105,12 +105,12 @@
                 </div>
 
                 <div class="mt-5 space-y-3 text-sm text-slate-700">
-                    <div class="rounded-2xl border border-white/40 bg-white/80 px-4 py-4">
-                        <div class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Email</div>
+                    <div class="v2-box">
+                        <div class="v2-label">Email</div>
                         <div class="mt-2 font-semibold text-slate-950">@DisplayEmail</div>
                     </div>
-                    <div class="rounded-2xl border border-white/40 bg-white/80 px-4 py-4">
-                        <div class="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">Role access</div>
+                    <div class="v2-box">
+                        <div class="v2-label">Role access</div>
                         <div class="mt-2 font-semibold text-slate-950">@(_isAdmin ? "Account and admin" : "Account")</div>
                     </div>
                 </div>
@@ -124,7 +124,7 @@
             <section class="bs-panel-soft p-6">
                 <div class="flex items-start justify-between gap-4">
                     <div>
-                        <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Notifications</p>
+                        <p class="v2-label">Notifications</p>
                         <h2 class="mt-2 text-2xl font-bold text-slate-950">Inbox status</h2>
                     </div>
 
@@ -143,7 +143,7 @@
                     <div class="mt-5 space-y-3">
                         @foreach (var notification in RecentNotifications)
                         {
-                            <div class="rounded-2xl border border-white/40 bg-white/80 px-4 py-4 text-sm">
+                            <div class="v2-box text-sm">
                                 <div class="flex items-start justify-between gap-3">
                                     <div>
                                         <div class="font-semibold text-slate-950">@notification.Heading</div>
@@ -167,7 +167,7 @@
             </section>
 
             <section class="bs-panel-soft p-6">
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Actions</p>
+                <p class="v2-label">Actions</p>
                 <div class="mt-5 flex flex-col gap-3 text-sm font-semibold">
                     <a href="/account/checkout" class="bs-button bs-button-primary">Continue checkout</a>
                     <a href="/account/orders" class="bs-button bs-button-secondary">Review order history</a>

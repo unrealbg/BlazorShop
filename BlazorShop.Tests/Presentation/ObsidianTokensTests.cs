@@ -71,6 +71,46 @@ public sealed class ObsidianTokensTests
         Assert.Contains("font-family: var(--obs-font-sans);", Read(storefront + "wwwroot/css/ui-v2-storefront.css"));
     }
 
+    [Fact]
+    public void WebShell_LoadsTheWorkspaceStylesAfterTheLegacyRules()
+    {
+        var index = Read("BlazorShop.Presentation/BlazorShop.Web/wwwroot/index.html");
+        var order = new[] { "obsidian-tokens", "site", "app", "input", "ui-v2-account", "ui-v2-admin", "ui-v2-checkout" }
+            .Select(name => index.IndexOf($"css/{name}.css", StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.DoesNotContain(-1, order);
+        Assert.Equal(order.Order(), order);
+    }
+
+    [Theory]
+    [InlineData("account")]
+    [InlineData("admin")]
+    [InlineData("checkout")]
+    public void WorkspaceStyles_UseOnlyDefinedTokens(string shell)
+    {
+        var css = Read($"BlazorShop.Presentation/BlazorShop.Web/wwwroot/css/ui-v2-{shell}.css");
+        var tokens = Read(Tokens);
+
+        var used = Regex.Matches(css, "var\\((?<name>--obs-[a-z-]+)\\)").Select(match => match.Groups["name"].Value).Distinct().ToArray();
+        Assert.NotEmpty(used);
+        Assert.All(used, name => Assert.Contains($"{name}:", tokens, StringComparison.Ordinal));
+        Assert.DoesNotContain("Segoe UI", css, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AdminCharts_UseTheAccentAndBorderTokens()
+    {
+        var tokens = Read(Tokens);
+        var dashboard = Read("BlazorShop.Presentation/BlazorShop.Web/Pages/Admin/Dashboard.razor.cs");
+        var interop = Read("BlazorShop.Presentation/BlazorShop.Web/wwwroot/js/interop.js");
+
+        Assert.Contains("--obs-accent: #2563EB;", tokens);
+        Assert.Contains("ChartLineColor = \"#2563EB\"", dashboard);
+        Assert.Contains("--obs-border: #E2E8F0;", tokens);
+        Assert.Contains("token(\"--obs-border\", \"#E2E8F0\")", interop);
+    }
+
     private static double Contrast(string css, string first, string second)
     {
         var luminances = new[] { Luminance(css, first), Luminance(css, second) };

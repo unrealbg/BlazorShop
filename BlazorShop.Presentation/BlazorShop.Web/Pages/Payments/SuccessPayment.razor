@@ -36,11 +36,11 @@
         <dl class="v2-checkout-bank">
             @if (!string.IsNullOrWhiteSpace(OrderReference))
             {
-                <div><dt>Order reference</dt><dd>@OrderReference</dd></div>
+                <div><dt>Order reference</dt><dd class="obs-num">@OrderReference</dd></div>
             }
             @if (OrderId.HasValue)
             {
-                <div><dt>Order ID</dt><dd>@OrderId.Value</dd></div>
+                <div><dt>Order ID</dt><dd class="obs-num">@OrderId.Value</dd></div>
             }
         </dl>
     }
