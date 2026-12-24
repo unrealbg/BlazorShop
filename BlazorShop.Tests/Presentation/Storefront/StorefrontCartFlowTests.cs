@@ -68,7 +68,7 @@ namespace BlazorShop.Tests.Presentation.Storefront
             Assert.Contains("noindex,nofollow", html, StringComparison.Ordinal);
             Assert.Contains("Your cart is empty", html, StringComparison.Ordinal);
             Assert.Contains("0 items in cart", html, StringComparison.Ordinal);
-            Assert.Contains("EUR 0.00", html, StringComparison.Ordinal);
+            Assert.Contains("€ 0.00", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
             Assert.Contains("href=\"/new-releases\"", html, StringComparison.Ordinal);
             Assert.DoesNotContain("Continue to Checkout", html, StringComparison.Ordinal);
             Assert.DoesNotContain("data-storefront-cart-clear", html, StringComparison.Ordinal);
@@ -106,9 +106,9 @@ namespace BlazorShop.Tests.Presentation.Storefront
             Assert.Contains("Size 11", html, StringComparison.Ordinal);
             Assert.Contains("Blue", html, StringComparison.Ordinal);
             Assert.Contains("Green", html, StringComparison.Ordinal);
-            Assert.Contains("EUR 20.50", html, StringComparison.Ordinal);
-            Assert.Contains("EUR 37.50", html, StringComparison.Ordinal);
-            Assert.Contains("EUR 58.00", html, StringComparison.Ordinal);
+            Assert.Contains("€ 20.50", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
+            Assert.Contains("€ 37.50", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
+            Assert.Contains("€ 58.00", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
             Assert.Contains("5 items in cart", html, StringComparison.Ordinal);
             Assert.Contains("No image available", html, StringComparison.Ordinal);
             Assert.Contains("for=\"cart-quantity-0\"", html, StringComparison.Ordinal);
@@ -157,11 +157,11 @@ namespace BlazorShop.Tests.Presentation.Storefront
             if (state is "missing-product" or "api-unavailable")
             {
                 Assert.Contains("Unavailable item", html, StringComparison.Ordinal);
-                Assert.Contains("EUR 0.00", html, StringComparison.Ordinal);
+                Assert.Contains("€ 0.00", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
             }
             else
             {
-                Assert.Contains("EUR 259.90", html, StringComparison.Ordinal);
+                Assert.Contains("€ 259.90", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
             }
         }
 
@@ -183,8 +183,8 @@ namespace BlazorShop.Tests.Presentation.Storefront
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Contains("Metro Runner", html, StringComparison.Ordinal);
             Assert.Contains("Unavailable item", html, StringComparison.Ordinal);
-            Assert.Contains("EUR 129.95", html, StringComparison.Ordinal);
-            Assert.Contains("EUR 0.00", html, StringComparison.Ordinal);
+            Assert.Contains("€ 129.95", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
+            Assert.Contains("€ 0.00", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
             Assert.Equal(2, html.Split("data-storefront-cart-remove", StringSplitOptions.None).Length - 1);
             Assert.Contains("One cart item could not be refreshed", html, StringComparison.Ordinal);
         }
@@ -384,7 +384,7 @@ namespace BlazorShop.Tests.Presentation.Storefront
             Assert.Contains("totals cannot be displayed safely", html, StringComparison.Ordinal);
             Assert.Contains("<dd>Unavailable</dd>", html, StringComparison.Ordinal);
             Assert.Contains("value=\"2147483647\"", html, StringComparison.Ordinal);
-            Assert.DoesNotContain("EUR 0.01", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("€ 0.01", WebUtility.HtmlDecode(html), StringComparison.Ordinal);
         }
 
         [Fact]

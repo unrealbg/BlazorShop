@@ -26,7 +26,7 @@
         <section aria-labelledby="listing-products-heading">
             <div class="bs-v2-listing-toolbar">
                 <h2 id="listing-products-heading">Latest Products</h2>
-                <span class="bs-v2-count" role="status">@_products.Count @(_products.Count == 1 ? "product" : "products")</span>
+                <span class="bs-v2-count obs-num" role="status">@_products.Count @(_products.Count == 1 ? "product" : "products")</span>
             </div>
             <ProductGrid Products="_products" EmptyMessage="No new releases have been published yet." />
         </section>

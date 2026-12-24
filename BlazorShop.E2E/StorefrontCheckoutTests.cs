@@ -56,7 +56,7 @@ public sealed class StorefrontCheckoutTests(E2EApplicationFixture application) :
             var simpleLine = CartLine(data.SimpleProductName);
             await Expect(simpleLine).ToContainTextAsync("Quantity");
             await Expect(simpleLine.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("1");
-            await Expect(simpleLine).ToContainTextAsync($"EUR {Money(data.SimpleProductPrice)}");
+            await Expect(simpleLine).ToContainTextAsync($"€ {Money(data.SimpleProductPrice)}");
 
             await Page.GotoAsync(ProductUrl(data.VariantProductSlug));
             var variantSelect = Page.GetByLabel("Choose a variant", new() { Exact = true });
@@ -70,7 +70,7 @@ public sealed class StorefrontCheckoutTests(E2EApplicationFixture application) :
             var variantLine = CartLine(data.VariantProductName);
             await Expect(variantLine).ToContainTextAsync($"SKU {data.VariantSku}");
             await Expect(variantLine).ToContainTextAsync($"Size {data.VariantSize}");
-            await Expect(variantLine).ToContainTextAsync($"EUR {Money(data.VariantPrice)}");
+            await Expect(variantLine).ToContainTextAsync($"€ {Money(data.VariantPrice)}");
 
             var variantQuantity = variantLine.GetByRole(AriaRole.Spinbutton);
             await variantQuantity.FillAsync("3");
@@ -78,8 +78,8 @@ public sealed class StorefrontCheckoutTests(E2EApplicationFixture application) :
 
             variantLine = CartLine(data.VariantProductName);
             await Expect(variantLine.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("3");
-            await Expect(variantLine).ToContainTextAsync($"EUR {Money(data.VariantPrice * 3)}");
-            await Expect(Page.GetByText($"EUR {Money(data.SimpleProductPrice + (data.VariantPrice * 3))}", new() { Exact = true }).First)
+            await Expect(variantLine).ToContainTextAsync($"€ {Money(data.VariantPrice * 3)}");
+            await Expect(Page.GetByText($"€ {Money(data.SimpleProductPrice + (data.VariantPrice * 3))}", new() { Exact = true }).First)
                 .ToBeVisibleAsync();
 
             await Page.ReloadAsync();
@@ -87,7 +87,7 @@ public sealed class StorefrontCheckoutTests(E2EApplicationFixture application) :
             variantLine = CartLine(data.VariantProductName);
             await Expect(variantLine.GetByRole(AriaRole.Spinbutton)).ToHaveValueAsync("3");
             await Expect(variantLine).ToContainTextAsync($"SKU {data.VariantSku}");
-            await Expect(variantLine).ToContainTextAsync($"EUR {Money(data.VariantPrice * 3)}");
+            await Expect(variantLine).ToContainTextAsync($"€ {Money(data.VariantPrice * 3)}");
         });
     }
 
@@ -371,7 +371,7 @@ public sealed class StorefrontCheckoutTests(E2EApplicationFixture application) :
     {
         await Expect(Page.Locator(".bs-v2-cart-intro .bs-v2-count")).ToHaveTextAsync($"{itemCount} {(itemCount == 1 ? "item" : "items")} in cart");
         await Expect(Page.Locator(".bs-v2-cart-totals > div").Filter(new() { HasText = "Subtotal" }).Locator("dd"))
-            .ToHaveTextAsync($"EUR {Money(subtotal)}");
+            .ToHaveTextAsync($"€ {Money(subtotal)}");
         await Expect(Page.Locator("[data-storefront-cart-badge]")).ToHaveTextAsync(itemCount.ToString(CultureInfo.InvariantCulture));
         if (itemCount == 0)
         {

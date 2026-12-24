@@ -14,7 +14,7 @@ namespace BlazorShop.Tests.Presentation.Storefront
 
             Assert.Contains("bs-v2-hero-actions", hero);
             Assert.Contains("aria-labelledby=\"storefront-hero-heading\"", hero);
-            Assert.Contains("width=\"760\" height=\"460\"", hero);
+            Assert.Contains("width=\"1200\" height=\"900\"", hero);
             Assert.Contains("bs-v2-category-grid", home);
             Assert.Contains("@media (max-width: 640px)", styles);
             Assert.Contains(".bs-v2-category-grid { grid-template-columns: 1fr; }", styles);

@@ -1,10 +1,12 @@
-﻿<div class="not-found-container">
-    <div class="not-found-content">
-        <h1 class="display-1">404</h1>
-        <h2 class="text-secondary">Oops! Page not found</h2>
-        <p class="text-muted">
-            Sorry, the page you're looking for doesn't exist. Please check the URL or go back to the homepage.
-        </p>
-        <a href="/" class="btn btn-primary btn-lg mt-4">Go to Homepage</a>
-    </div>
-</div>
+﻿<section class="v2-auth-card v2-confirmation" aria-labelledby="not-found-title">
+    <p class="v2-eyebrow">Error 404</p>
+    <h1 id="not-found-title">Page not found</h1>
+    <p class="v2-muted">Sorry, the page you're looking for doesn't exist. Please check the URL or go back to the homepage.</p>
+    <a href="/" class="bs-button bs-button-primary v2-full">Go to Homepage</a>
+    <p class="v2-auth-footer">
+        <AuthorizeView>
+            <Authorized><a href="/account">Go to your account</a></Authorized>
+            <NotAuthorized><a href="/authentication/login/account">Sign in to your account</a></NotAuthorized>
+        </AuthorizeView>
+    </p>
+</section>

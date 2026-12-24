@@ -41,10 +41,17 @@ public sealed class StorefrontCatalogTests(E2EApplicationFixture application) : 
 
                 await Expect(page).ToHaveURLAsync(CatalogUrl());
                 await page.GetByRole(AriaRole.Navigation, new() { Name = "Footer shop navigation" }).GetByRole(AriaRole.Link, new() { Name = "Catalog", Exact = true }).ClickAsync();
+                if (width < 768)
+                {
+                    await Expect(page.Locator("#catalog-category")).ToBeHiddenAsync();
+                }
+
+                await OpenFiltersAsync(page);
                 await page.Locator("#catalog-category").SelectOptionAsync(data.CategoryId.ToString());
                 await page.GetByRole(AriaRole.Button, new() { Name = "Apply filters", Exact = true }).ClickAsync();
                 await Expect(page.Locator("main h1")).ToHaveTextAsync("Shop all products");
                 var filters = page.GetByRole(AriaRole.Form, new() { Name = "Catalog filters" });
+                await OpenFiltersAsync(page);
                 await Expect(filters.GetByLabel("Category", new() { Exact = true })).ToHaveValueAsync(data.CategoryId.ToString());
                 await Expect(page.Locator(".bs-v2-catalog-results .bs-v2-count")).ToHaveTextAsync("3 products");
                 await Expect(page.GetByRole(AriaRole.Heading, new() { Name = $"Unpublished {data.SimpleProductName}", Exact = true })).ToHaveCountAsync(0);
@@ -53,6 +60,7 @@ public sealed class StorefrontCatalogTests(E2EApplicationFixture application) : 
                 await image.ScrollIntoViewIfNeededAsync();
                 await Expect(image).ToHaveJSPropertyAsync("complete", true);
                 Assert.True(await image.EvaluateAsync<bool>("img => img.naturalWidth > 0"));
+                Assert.Equal("cover", await image.EvaluateAsync<string>("img => getComputedStyle(img).objectFit"));
                 await Expect(page.GetByRole(AriaRole.Article).Filter(new() { HasText = data.VariantProductName }).Locator(".bs-v2-image-placeholder"))
                     .ToHaveTextAsync("No image available");
                 await filters.GetByLabel("Search products", new() { Exact = true }).FocusAsync();
@@ -78,11 +86,13 @@ public sealed class StorefrontCatalogTests(E2EApplicationFixture application) : 
                 await Expect(page.Locator("#catalog-sort")).ToHaveValueAsync("price-low-to-high");
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
                 await CaptureAsync(page, Path.Combine(directory, $"search-results-{width}.png"));
+                await OpenFiltersAsync(page);
                 await page.Locator("#catalog-query").FillAsync($"No match & 雨 {Guid.NewGuid():N}");
                 await page.GetByRole(AriaRole.Button, new() { Name = "Apply filters", Exact = true }).ClickAsync();
                 await Expect(page.Locator(".bs-v2-catalog-results .bs-v2-count")).ToHaveTextAsync("0 products");
                 await Expect(page.GetByText("No products match your search or filters. Try a different term or reset the filters.", new() { Exact = true })).ToBeVisibleAsync();
                 await CaptureAsync(page, Path.Combine(directory, $"empty-{width}.png"));
+                await OpenFiltersAsync(page);
                 await page.GetByRole(AriaRole.Link, new() { Name = "Reset filters", Exact = true }).ClickAsync();
                 await Expect(page).ToHaveURLAsync(CatalogUrl());
                 await page.GetByRole(AriaRole.Searchbox, new() { Name = "Search the shop", Exact = true }).FillAsync(data.VariantProductName);
@@ -198,6 +208,18 @@ public sealed class StorefrontCatalogTests(E2EApplicationFixture application) : 
         {
             await application.RemoveScenarioAsync(data);
         }
+    }
+
+    // Small screens keep the filters behind a native checkbox, so this also works without JavaScript.
+    private async Task OpenFiltersAsync(IPage page)
+    {
+        var toggle = page.GetByText("Filter and sort");
+        if (await toggle.IsVisibleAsync() && !await page.Locator("#catalog-filters-toggle").IsCheckedAsync())
+        {
+            await toggle.ClickAsync();
+        }
+
+        await Expect(page.Locator("#catalog-query")).ToBeVisibleAsync();
     }
 
     private string CatalogUrl(string query = "") => new Uri(application.StorefrontBaseUrl, "catalog" + query).ToString();

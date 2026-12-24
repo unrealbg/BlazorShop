@@ -2,6 +2,7 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 
+<WorkspaceDemoStrip />
 <div class="v2-workspace v2-account">
     <Toast />
     <a class="v2-skip" href="@(NavigationManager.Uri.Split('#')[0] + "#account-content")" @onclick="FocusContentAsync" @onclick:preventDefault>Skip to content</a>

@@ -120,19 +120,9 @@ else
     {
         if (!string.IsNullOrWhiteSpace(category.MetaDescription))
         {
-            return Truncate(category.MetaDescription, 88);
+            return StorefrontFormat.Truncate(category.MetaDescription, 88);
         }
 
         return "Explore products in this collection.";
-    }
-
-    private static string Truncate(string value, int maxLength)
-    {
-        if (value.Length <= maxLength)
-        {
-            return value;
-        }
-
-        return string.Concat(value[..maxLength].TrimEnd(), "...");
     }
 }

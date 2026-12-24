@@ -44,10 +44,10 @@
                                 <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                                     <div class="flex flex-wrap items-center gap-2">
                                         <h2 class="font-semibold text-neutral-900">@notification.Heading</h2>
-                                        <span class="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-neutral-500">@notification.Kind</span>
+                                        <span class="v2-status">@notification.Kind</span>
                                         @if (!notification.IsRead)
                                         {
-                                            <span class="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-700">New</span>
+                                            <span class="v2-status v2-status-info">New</span>
                                         }
                                     </div>
                                     <time class="text-xs text-neutral-500">@notification.CreatedAtUtc.ToLocalTime().ToString("g")</time>
@@ -97,8 +97,8 @@
     private static string GetNotificationClasses(AppNotification notification)
     {
         return notification.IsRead
-            ? "rounded-2xl border border-slate-200 bg-white/70 px-5 py-4"
-            : "rounded-2xl border border-sky-200 bg-sky-50/80 px-5 py-4";
+            ? "v2-box"
+            : "v2-box v2-box-info";
     }
 
     private static string GetLevelDotClass(BlazorShop.Web.Shared.Toast.ToastLevel level)

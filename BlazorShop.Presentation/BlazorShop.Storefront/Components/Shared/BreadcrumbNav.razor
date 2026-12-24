@@ -1,7 +1,7 @@
 @if (Items.Count > 1)
 {
     <nav aria-label="Breadcrumb" class="@ClassName">
-        <ol class="flex flex-wrap items-center gap-2 text-sm text-neutral-500">
+        <ol class="flex flex-wrap items-center gap-2">
             @for (var index = 0; index < Items.Count; index++)
             {
                 var item = Items[index];
@@ -10,16 +10,16 @@
                 <li class="flex items-center gap-2">
                     @if (!isCurrent && !string.IsNullOrWhiteSpace(item.Href))
                     {
-                        <a href="@item.Href" class="font-medium text-neutral-500 hover:text-neutral-900">@item.Title</a>
+                        <a href="@item.Href" class="font-medium">@item.Title</a>
                     }
                     else
                     {
-                        <span aria-current="page" class="font-semibold text-neutral-900">@item.Title</span>
+                        <span aria-current="page" class="font-semibold">@item.Title</span>
                     }
 
                     @if (!isCurrent)
                     {
-                        <span aria-hidden="true" class="text-neutral-300">/</span>
+                        <span aria-hidden="true">/</span>
                     }
                 </li>
             }

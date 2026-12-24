@@ -1,7 +1,5 @@
 namespace BlazorShop.Storefront.Pages
 {
-    using System.Globalization;
-
     using BlazorShop.Storefront.Services;
     using BlazorShop.Web.Shared;
     using BlazorShop.Web.Shared.CookieStorage;
@@ -25,7 +23,7 @@ namespace BlazorShop.Storefront.Pages
 
         private long ItemCount => _lines.Sum(line => (long)line.Quantity);
 
-        private string GrandTotalDisplay => _grandTotal.HasValue ? $"EUR {_grandTotal.Value.ToString("0.00", CultureInfo.InvariantCulture)}" : "Unavailable";
+        private string GrandTotalDisplay => _grandTotal.HasValue ? StorefrontFormat.Price(_grandTotal.Value) : "Unavailable";
 
         private string CheckoutUrl => StorefrontRoutes.Checkout;
 
@@ -170,15 +168,13 @@ namespace BlazorShop.Storefront.Pages
         {
             public decimal LineTotal => UnitPrice * Quantity;
 
-            public string UnitPriceDisplay => UnitPrice.ToString("0.00", CultureInfo.InvariantCulture);
-
             public string LineTotalDisplay
             {
                 get
                 {
                     try
                     {
-                        return $"EUR {LineTotal.ToString("0.00", CultureInfo.InvariantCulture)}";
+                        return StorefrontFormat.Price(LineTotal);
                     }
                     catch (OverflowException)
                     {
