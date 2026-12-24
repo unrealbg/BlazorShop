@@ -37,4 +37,7 @@ COPY BlazorShop.Presentation/BlazorShop.Web/nginx.conf /etc/nginx/templates/defa
 COPY BlazorShop.Presentation/BlazorShop.Web/nginx-security-headers.conf /etc/nginx/snippets/blazorshop-security-headers.conf
 COPY --from=build /app/publish/wwwroot /usr/share/nginx/html
 
+# The nginx template needs this variable to exist; empty keeps the cart cookie host-only.
+ENV BLAZORSHOP_CART_COOKIE_DOMAIN=""
+
 EXPOSE 80

@@ -12,10 +12,10 @@
         <p class="bs-section-copy mt-4">Use this page for password changes and account actions. Public shopping remains separate on the storefront.</p>
     </header>
 
-    <div class="v2-content-grid">
+    <div class="v2-content-grid v2-settings-grid">
         <section class="bs-panel p-6">
             <div>
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Password</p>
+                <p class="v2-label">Password</p>
                 <h2 class="mt-2 text-2xl font-bold text-slate-950">Change your password</h2>
             </div>
 
@@ -23,7 +23,7 @@
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrWhiteSpace(_errorMessage))
                 {
-                    <div class="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700" role="alert">@_errorMessage</div>
+                    <div class="v2-notice v2-notice-error" role="alert">@_errorMessage</div>
                 }
                 <ValidationSummary class="text-sm text-red-700" />
                 <div>
@@ -47,7 +47,7 @@
 
         <section class="bs-panel p-6">
             <div>
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Email</p>
+                <p class="v2-label">Email</p>
                 <h2 class="mt-2 text-2xl font-bold text-slate-950">Change email</h2>
                 <p class="mt-2 text-sm text-slate-600">We send a confirmation link to the new address. Your current email keeps working until you open that link, and every signed-in session ends once it is confirmed.</p>
             </div>
@@ -56,11 +56,11 @@
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrWhiteSpace(_emailChangeError))
                 {
-                    <div class="rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700" role="alert">@_emailChangeError</div>
+                    <div class="v2-notice v2-notice-error" role="alert">@_emailChangeError</div>
                 }
                 @if (!string.IsNullOrWhiteSpace(_emailChangeNotice))
                 {
-                    <div class="rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800" role="status">@_emailChangeNotice</div>
+                    <div class="v2-notice v2-notice-success" role="status">@_emailChangeNotice</div>
                 }
                 <div>
                     <label for="new-email" class="mb-1 block text-sm font-medium text-slate-700">New email address</label>
@@ -77,8 +77,8 @@
         </section>
 
         <section class="bs-panel-soft p-6">
-            <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Quick Actions</p>
-            <div class="mt-4 flex flex-col gap-3 text-sm font-semibold">
+            <p class="v2-label">Quick Actions</p>
+            <div class="v2-settings-actions">
                 <a href="/account/profile" class="bs-button bs-button-secondary">Edit profile</a>
                 <a href="/account/orders" class="bs-button bs-button-secondary">Review orders</a>
                 <a href="@ShopHref" class="bs-button bs-button-ghost">Open storefront</a>

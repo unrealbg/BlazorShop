@@ -53,8 +53,11 @@ else if (_product is not null)
 
                 <h1 id="product-title">@_product.Name</h1>
                 <p class="bs-v2-detail-price-label">@PrimaryPriceLabel</p>
-                <p class="bs-v2-detail-price">€ @_product.Price</p>
-                <p class="bs-v2-detail-variant-summary">@(_product.Variants.Count() == 1 ? "1 option" : VariantSummary)</p>
+                <p class="bs-v2-detail-price obs-num">@StorefrontFormat.Price(_product.Price)</p>
+                @if (_product.Variants.Any())
+                {
+                    <p class="bs-v2-detail-variant-summary">@VariantSummary</p>
+                }
 
                 @if (!string.IsNullOrWhiteSpace(_product.Description))
                 {
@@ -111,20 +114,20 @@ else if (_product is not null)
                                 <li>
                                     <strong>@variant.SizeValue</strong>
                                     <span>@ScaleLabel(variant.SizeScale)</span>
-                                    <span>€ @(variant.Price ?? _product.Price)</span>
+                                    <span class="obs-num">@StorefrontFormat.Price(variant.Price ?? _product.Price)</span>
                                 </li>
                             }
                         </ul>
                     </section>
                 }
 
-                <nav class="bs-v2-detail-links" aria-label="More shopping options">
+                <nav class="bs-v2-detail-more" aria-label="More shopping options">
                     @if (!string.IsNullOrWhiteSpace(_product.Category?.Slug) && !string.IsNullOrWhiteSpace(_product.Category?.Name))
                     {
-                        <a href="@StorefrontRoutes.Category(_product.Category.Slug)" class="bs-v2-button bs-v2-button-secondary">Back to @_product.Category.Name</a>
+                        <a href="@StorefrontRoutes.Category(_product.Category.Slug)">Back to @_product.Category.Name</a>
                     }
-                    <a href="@StorefrontRoutes.NewReleases" class="bs-v2-button bs-v2-button-secondary">Browse New Releases</a>
-                    <a href="@StorefrontRoutes.TodaysDeals" class="bs-v2-button bs-v2-button-secondary">See Today's Deals</a>
+                    <a href="@StorefrontRoutes.NewReleases">Browse New Releases</a>
+                    <a href="@StorefrontRoutes.TodaysDeals">See Today's Deals</a>
                 </nav>
 
                 <p class="bs-v2-detail-help">
@@ -176,9 +179,7 @@ else if (_product is not null)
 
     private string PrimaryPriceLabel => _product?.Variants.Any() == true ? "From" : "Price";
 
-    private string VariantSummary => _product?.Variants.Any() == true
-        ? string.Concat(_product.Variants.Count(), " options")
-        : "Single option";
+    private string VariantSummary => _product?.Variants.Count() is 1 ? "1 option" : $"{_product?.Variants.Count()} options";
 
     private string CartUrl => StorefrontRoutes.Cart;
 
@@ -316,6 +317,6 @@ else if (_product is not null)
     {
         var price = variant.Price ?? _product?.Price ?? 0m;
         var defaultLabel = variant.IsDefault ? " • Default" : string.Empty;
-        return $"{variant.SizeValue} • {ScaleLabel(variant.SizeScale)} • € {price:0.00}{defaultLabel}";
+        return $"{variant.SizeValue} • {ScaleLabel(variant.SizeScale)} • {StorefrontFormat.Price(price)}{defaultLabel}";
     }
 }

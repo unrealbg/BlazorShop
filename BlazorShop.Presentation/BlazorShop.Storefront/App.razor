@@ -1,4 +1,5 @@
 @inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnvironment
+@inject Microsoft.Extensions.Options.IOptions<BlazorShop.Storefront.Options.CartCookieOptions> CartCookie
 
 <!DOCTYPE html>
 <html lang="en">
@@ -7,7 +8,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
     <link rel="icon" type="image/svg+xml" sizes="any" href="@VersionedAsset("favicon.svg")" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#0E1116" />
+    <link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="@VersionedAsset("css/obsidian-tokens.css")" />
     <link rel="stylesheet" href="@VersionedAsset("css/site.css")" />
     <link rel="stylesheet" href="@VersionedAsset("css/storefront.css")" />
     <link rel="stylesheet" href="@VersionedAsset("css/ui-v2-storefront.css")" />
@@ -15,7 +18,7 @@
 </head>
 <body>
     <Routes />
-    <script src="@VersionedAsset("js/storefrontCommerce.js")"></script>
+    <script src="@VersionedAsset("js/storefrontCommerce.js")" data-cart-cookie-domain="@CartCookie.Value.Domain"></script>
 </body>
 </html>
 

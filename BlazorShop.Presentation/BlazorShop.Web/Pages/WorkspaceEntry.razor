@@ -33,19 +33,19 @@
     {
         <div class="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <a href="/account" class="bs-card-link p-6">
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Account</p>
+                <p class="v2-label">Account</p>
                 <h2 class="mt-3 text-xl font-bold text-slate-950">Dashboard</h2>
                 <p class="mt-2 text-sm leading-6 text-slate-600">Profile summary, notifications, and recent activity.</p>
             </a>
 
             <a href="/account/orders" class="bs-card-link p-6">
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Orders</p>
+                <p class="v2-label">Orders</p>
                 <h2 class="mt-3 text-xl font-bold text-slate-950">Order history</h2>
                 <p class="mt-2 text-sm leading-6 text-slate-600">Track references, shipment state, and completed purchases.</p>
             </a>
 
             <a href="/account/notifications" class="bs-card-link p-6">
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Notifications</p>
+                <p class="v2-label">Notifications</p>
                 <h2 class="mt-3 text-xl font-bold text-slate-950">Inbox</h2>
                 <p class="mt-2 text-sm leading-6 text-slate-600">Review account, order, and payment updates.</p>
                 @if (NotificationService.UnreadCount > 0)
@@ -55,13 +55,13 @@
             </a>
 
             <a href="/account/settings" class="bs-card-link p-6">
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Settings</p>
+                <p class="v2-label">Settings</p>
                 <h2 class="mt-3 text-xl font-bold text-slate-950">Security</h2>
                 <p class="mt-2 text-sm leading-6 text-slate-600">Password changes and account actions.</p>
             </a>
 
             <a href="/account/checkout" class="bs-card-link p-6">
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Checkout</p>
+                <p class="v2-label">Checkout</p>
                 <h2 class="mt-3 text-xl font-bold text-slate-950">Continue checkout</h2>
                 <p class="mt-2 text-sm leading-6 text-slate-600">Resume the authenticated checkout flow when needed.</p>
             </a>
@@ -69,7 +69,7 @@
             @if (IsAdmin)
             {
                 <a href="/admin" class="bs-card-link p-6">
-                    <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Admin</p>
+                    <p class="v2-label">Admin</p>
                     <h2 class="mt-3 text-xl font-bold text-slate-950">Operations</h2>
                     <p class="mt-2 text-sm leading-6 text-slate-600">Catalog, orders, SEO, redirects, and user operations.</p>
                 </a>
@@ -81,19 +81,19 @@
         <div class="mt-6 grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
             <div class="grid gap-4 sm:grid-cols-2">
                 <a href="/authentication/login/account" class="bs-card-link p-6">
-                    <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Sign in</p>
+                    <p class="v2-label">Sign in</p>
                     <h2 class="mt-3 text-xl font-bold text-slate-950">Open your account</h2>
                     <p class="mt-2 text-sm leading-6 text-slate-600">Dashboard, orders, notifications, settings, and admin entry when authorized.</p>
                 </a>
 
                 <a href="/authentication/register" class="bs-card-link p-6">
-                    <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Register</p>
+                    <p class="v2-label">Register</p>
                     <h2 class="mt-3 text-xl font-bold text-slate-950">Create an account</h2>
                     <p class="mt-2 text-sm leading-6 text-slate-600">Create the profile used for orders, checkout continuation, and notifications.</p>
                 </a>
 
                 <a href="/authentication/login/account/checkout" class="bs-card-link p-6">
-                    <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Checkout</p>
+                    <p class="v2-label">Checkout</p>
                     <h2 class="mt-3 text-xl font-bold text-slate-950">Protected handoff</h2>
                     <p class="mt-2 text-sm leading-6 text-slate-600">Use the sign-in handoff when checkout needs an authenticated account.</p>
                 </a>
@@ -101,7 +101,7 @@
                 @if (HasPublicStorefrontUrl)
                 {
                     <a href="@PublicStorefrontUrl" class="bs-card-link p-6">
-                        <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Storefront</p>
+                        <p class="v2-label">Storefront</p>
                         <h2 class="mt-3 text-xl font-bold text-slate-950">Keep shopping</h2>
                         <p class="mt-2 text-sm leading-6 text-slate-600">Return to public browsing, catalog discovery, and cart entry.</p>
                     </a>
@@ -109,25 +109,25 @@
             </div>
 
             <section class="bs-panel-soft p-6">
-                <p class="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">Available after sign-in</p>
+                <p class="v2-label">Available after sign-in</p>
                 <div class="mt-4 space-y-3">
-                    <div class="flex items-center justify-between rounded-2xl border border-slate-200 bg-white/80 px-4 py-3 text-sm">
+                    <div class="flex items-center justify-between v2-box text-sm">
                         <span class="font-semibold text-slate-950">Account dashboard</span>
                         <span class="bs-chip">Sign in</span>
                     </div>
-                    <div class="flex items-center justify-between rounded-2xl border border-slate-200 bg-white/80 px-4 py-3 text-sm">
+                    <div class="flex items-center justify-between v2-box text-sm">
                         <span class="font-semibold text-slate-950">Recent orders</span>
                         <span class="bs-chip">Sign in</span>
                     </div>
-                    <div class="flex items-center justify-between rounded-2xl border border-slate-200 bg-white/80 px-4 py-3 text-sm">
+                    <div class="flex items-center justify-between v2-box text-sm">
                         <span class="font-semibold text-slate-950">Notifications</span>
                         <span class="bs-chip">Sign in</span>
                     </div>
-                    <div class="flex items-center justify-between rounded-2xl border border-slate-200 bg-white/80 px-4 py-3 text-sm">
+                    <div class="flex items-center justify-between v2-box text-sm">
                         <span class="font-semibold text-slate-950">Checkout continuation</span>
                         <span class="bs-chip">Sign in</span>
                     </div>
-                    <div class="flex items-center justify-between rounded-2xl border border-slate-200 bg-white/80 px-4 py-3 text-sm">
+                    <div class="flex items-center justify-between v2-box text-sm">
                         <span class="font-semibold text-slate-950">Admin panel</span>
                         <span class="bs-chip-accent">Authorized only</span>
                     </div>

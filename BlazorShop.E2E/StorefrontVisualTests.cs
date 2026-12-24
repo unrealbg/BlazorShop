@@ -34,12 +34,13 @@ public sealed class StorefrontVisualTests(E2EApplicationFixture application) : P
                 var header = await Page.Locator(".bs-v2-storefront-header").BoundingBoxAsync();
                 Assert.NotNull(productsHeading);
                 Assert.NotNull(header);
+                Assert.True(width > 980 || header.Height <= 124, $"The sticky header takes {header.Height}px at {width}px.");
                 Assert.True(productsHeading.Y >= header.Y + header.Height, "Shop now must leave the product heading below the sticky header.");
                 await hero.GetByRole(AriaRole.Link, new() { Name = "New arrivals", Exact = true }).ClickAsync();
                 await Expect(Page).ToHaveURLAsync(new Uri(application.StorefrontBaseUrl, "new-releases").ToString());
                 await Page.GotoAsync(application.StorefrontBaseUrl.ToString());
                 Assert.True(await Page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-                var art = Page.GetByRole(AriaRole.Img, new() { Name = "Modern armchair and side table", Exact = true });
+                var art = Page.GetByRole(AriaRole.Img, new() { Name = "Canvas weekender bag with leather straps", Exact = true });
                 Assert.True(await art.EvaluateAsync<bool>("img => img.complete && img.naturalWidth > 0"));
                 var skip = Page.GetByRole(AriaRole.Link, new() { Name = "Skip to content", Exact = true });
                 await skip.FocusAsync();

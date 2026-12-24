@@ -37,6 +37,9 @@
             <p class="bs-v2-catalog-notice" role="status">An unsupported sort or page was reset to its default.</p>
         }
         <div class="bs-v2-catalog-layout">
+            @* Small screens only: opens the filters without JavaScript. Outside the form, so it is never submitted. *@
+            <input id="catalog-filters-toggle" class="bs-v2-catalog-toggle" type="checkbox" autocomplete="off" />
+            <label for="catalog-filters-toggle" class="bs-v2-catalog-toggle-label">Filter and sort@(ActiveFilterCount > 0 ? $" ({ActiveFilterCount} active)" : null)</label>
             <form class="bs-v2-catalog-filters" method="get" action="@StorefrontRoutes.Catalog" aria-label="Catalog filters">
                 <h2>Find products</h2>
                 <div class="bs-v2-catalog-field">
@@ -70,11 +73,11 @@
             <section class="bs-v2-catalog-results" aria-labelledby="catalog-results-heading">
                 <div class="bs-v2-listing-toolbar">
                     <h2 id="catalog-results-heading">@(_query.SearchTerm is null ? "Products" : "Matching products")</h2>
-                    <p class="bs-v2-count" role="status">@_page.TotalCount @(_page.TotalCount == 1 ? "product" : "products")</p>
+                    <p class="bs-v2-count obs-num" role="status">@_page.TotalCount @(_page.TotalCount == 1 ? "product" : "products")</p>
                 </div>
                 @if (_page.TotalCount > 0)
                 {
-                    <p class="bs-v2-catalog-range">Showing @(((_query.PageNumber - 1) * StorefrontCatalogQuery.PageSize) + 1)–@(((_query.PageNumber - 1) * StorefrontCatalogQuery.PageSize) + _page.Items.Count) of @_page.TotalCount</p>
+                    <p class="bs-v2-catalog-range obs-num">Showing @(((_query.PageNumber - 1) * StorefrontCatalogQuery.PageSize) + 1)–@(((_query.PageNumber - 1) * StorefrontCatalogQuery.PageSize) + _page.Items.Count) of @_page.TotalCount</p>
                 }
                 <ProductGrid Products="_page.Items" EmptyMessage="No products match your search or filters. Try a different term or reset the filters." />
                 @if (_page.TotalPages > 1)
@@ -93,11 +96,11 @@
                             }
                             @if (page == _query.PageNumber)
                             {
-                                <span class="is-current" aria-current="page" aria-label="Page @(page)">@(page)</span>
+                                <span class="is-current obs-num" aria-current="page" aria-label="Page @(page)">@(page)</span>
                             }
                             else
                             {
-                                <a href="@_query.Url(page)" aria-label="Page @(page)">@(page)</a>
+                                <a href="@_query.Url(page)" class="obs-num" aria-label="Page @(page)">@(page)</a>
                             }
                             previousPage = page;
                         }
@@ -119,6 +122,8 @@
     private SeoMetadataDto _metadata = new();
     private bool _unavailable;
     private bool _notFound;
+
+    private int ActiveFilterCount => (_query.SearchTerm is null ? 0 : 1) + (_query.CategoryId.HasValue ? 1 : 0) + (_query.Sort == "newest" ? 0 : 1);
 
     [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
     [SupplyParameterFromQuery(Name = "category")] public string? Category { get; set; }

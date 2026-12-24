@@ -14,7 +14,7 @@
     </div>
     @if (OrderId.HasValue)
     {
-        <dl class="v2-checkout-bank"><div><dt>Order ID</dt><dd>@OrderId.Value</dd></div></dl>
+        <dl class="v2-checkout-bank"><div><dt>Order ID</dt><dd class="obs-num">@OrderId.Value</dd></div></dl>
     }
     <a href="/account/orders" class="bs-button bs-button-primary">View orders</a>
 </section>

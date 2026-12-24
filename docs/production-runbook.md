@@ -225,6 +225,17 @@ Optional compose overrides:
 - `BLAZORSHOP_EMAIL_USE_SSL`
 - `BLAZORSHOP_REQUIRE_CONFIRMED_ACCOUNT`
 - `BLAZORSHOP_REQUIRE_CONFIRMED_EMAIL`
+- `BLAZORSHOP_CART_COOKIE_DOMAIN` (see below)
+
+### Shared cart cookie domain
+
+The storefront and the client app keep the cart in the `my-cart` cookie. When they run on different subdomains, both must write it for the same parent domain; otherwise checkout shows an empty cart.
+
+- Set `BLAZORSHOP_CART_COOKIE_DOMAIN` to the closest parent domain that contains both hosts, for example `.shop.example.com` for `shop.example.com` and `account.shop.example.com`. Compose passes it to the storefront (`CartCookie__Domain`) and to the Web container, which serves it as `/js/cartCookieConfig.js`. A static client deployment without that container must edit `wwwroot/js/cartCookieConfig.js` instead.
+- The Compose default is `.unrealbg.com`, like the demo session cookie. Unlike `BLAZORSHOP_DEMO_COOKIE_DOMAIN` (`:-`), this variable intentionally uses `-`: omitting it gives `.unrealbg.com`, while setting it explicitly empty (`BLAZORSHOP_CART_COOKIE_DOMAIN=`) disables sharing and keeps host-only cookies. A host outside the configured domain ignores the value and keeps a host-only cookie, so localhost and single-host deployments need no change. Never use a public suffix such as `.com` or `.co.uk`: browsers reject such cookies.
+- The cookie is sent to every host under that domain and any of them can change it. It holds only product IDs, quantities and display prices; the API still validates prices and stock at checkout.
+- On the first page load after the upgrade, an existing host-only cart becomes the shared cart. If a shared cart already exists, it wins and the host-only copy is deleted.
+- After a rollback to a release without this setting, or after clearing the value, a browser that already has the shared cookie can keep showing that old cart until the cookie expires (30 days) or the visitor deletes it.
 
 ## Initial Administrator Bootstrap
 

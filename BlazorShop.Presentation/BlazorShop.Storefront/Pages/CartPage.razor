@@ -8,14 +8,14 @@
     <meta name="robots" content="noindex,nofollow" />
 </HeadContent>
 
-<div class="bs-v2-container bs-v2-cart">
+<div class="bs-v2-container bs-v2-cart" data-storefront-cart-page>
     <header class="bs-v2-cart-intro">
         <div>
             <p class="bs-v2-eyebrow">Your bag</p>
             <h1>My Cart</h1>
             <p>Review your items before continuing to checkout.</p>
         </div>
-        <span class="bs-v2-count" role="status">@ItemCount item@(ItemCount == 1 ? string.Empty : "s") in cart</span>
+        <span class="bs-v2-count obs-num" role="status">@ItemCount item@(ItemCount == 1 ? string.Empty : "s") in cart</span>
     </header>
 
     @foreach (var alert in Alerts)
@@ -84,7 +84,7 @@
                         </div>
                         <div class="bs-v2-cart-line-controls">
                             <dl class="bs-v2-cart-prices">
-                                <div><dt>Unit Price</dt><dd>EUR @line.UnitPriceDisplay</dd></div>
+                                <div><dt>Unit Price</dt><dd>@StorefrontFormat.Price(line.UnitPrice)</dd></div>
                                 <div><dt>Line Total</dt><dd>@line.LineTotalDisplay</dd></div>
                             </dl>
                             <div class="bs-v2-cart-line-actions">

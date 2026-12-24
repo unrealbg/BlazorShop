@@ -56,8 +56,8 @@ export function renderLineChart(canvasId, labels, values, datasetOptions) {
   const ctx = canvas.getContext("2d");
   const defaults = {
     label: "Series",
-    color: "#10b981",
-    backgroundColor: "rgba(16,185,129,0.15)",
+    color: "#2563EB",
+    backgroundColor: "rgba(37,99,235,0.12)",
     tension: 0.3,
     fill: true,
     pointRadius: 2,
@@ -66,6 +66,13 @@ export function renderLineChart(canvasId, labels, values, datasetOptions) {
 
   const options = Object.assign({}, defaults, datasetOptions || {});
   disposeChart(canvasId);
+
+  // Canvas text and lines cannot use CSS variables, so read the Obsidian tokens once per render.
+  const tokens = getComputedStyle(document.documentElement);
+  const token = (name, fallback) => tokens.getPropertyValue(name).trim() || fallback;
+  const ink = token("--obs-ink-secondary", "#475569");
+  const line = token("--obs-border", "#E2E8F0");
+  const ticks = { color: ink, font: { family: token("--obs-font-sans", "sans-serif"), size: 12 } };
 
   const chart = new ChartCtor(ctx, {
     type: options.chartType || "line",
@@ -77,6 +84,7 @@ export function renderLineChart(canvasId, labels, values, datasetOptions) {
           data: Array.isArray(values) ? values : [],
           borderColor: options.color,
           backgroundColor: options.backgroundColor,
+          pointBackgroundColor: options.color,
           tension: options.tension,
           fill: options.fill,
           pointRadius: options.pointRadius,
@@ -85,8 +93,14 @@ export function renderLineChart(canvasId, labels, values, datasetOptions) {
       ],
     },
     options: {
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true } },
+      plugins: {
+        legend: { display: false },
+        tooltip: { backgroundColor: token("--obs-chrome-bg", "#0E1116"), padding: 10, cornerRadius: 6, displayColors: false },
+      },
+      scales: {
+        x: { grid: { display: false }, border: { color: line }, ticks },
+        y: { beginAtZero: true, grid: { color: line }, border: { display: false }, ticks },
+      },
       responsive: true,
       maintainAspectRatio: false,
     },

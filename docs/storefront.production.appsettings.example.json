@@ -8,6 +8,9 @@
   "PublicUrl": {
     "BaseUrl": "https://shop.example.com"
   },
+  "CartCookie": {
+    "Domain": ".shop.example.com"
+  },
   "StorefrontSeo": {
     "SiteName": "BlazorShop",
     "DefaultTitleSuffix": "| BlazorShop",

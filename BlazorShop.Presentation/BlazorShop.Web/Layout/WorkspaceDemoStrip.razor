@@ -1,0 +1,27 @@
+@* Same strip as the storefront. The demo cookie is not readable here, so the signed-in token's demo claim decides. *@
+@if (_isDemo)
+{
+    <aside class="v2-demo-strip" aria-label="Demo session">
+        <p>
+            <span class="v2-demo-dot" aria-hidden="true"></span>
+            <strong>Demo workspace</strong>
+            <span>Changes are temporary and reset on logout.</span>
+        </p>
+    </aside>
+}
+
+@code {
+    /// <summary>Must match DemoSessionConstants.ClaimType, which this client project cannot reference.</summary>
+    public const string DemoClaimType = "blazorshop_demo_session";
+
+    private bool _isDemo;
+
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthenticationStateTask { get; set; }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _isDemo = AuthenticationStateTask is not null
+            && (await AuthenticationStateTask).User.HasClaim(claim => claim.Type == DemoClaimType);
+    }
+}
