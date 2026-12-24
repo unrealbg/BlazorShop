@@ -64,7 +64,7 @@
 .v2-admin :is(th, td) { padding: 12px; font-size: .8rem; text-align: left; vertical-align: top; }
 .v2-admin th { background: var(--obs-surface-subtle); color: var(--obs-ink-muted); font-weight: 650; white-space: nowrap; }
 .v2-admin td { border-top: 1px solid var(--admin-line); }
-.v2-admin td:is([data-label="Price"], [data-label="Quantity"], [data-label="Qty"], [data-label="Stock"], [data-label="Unit"], [data-label="Total"], [data-label="Amount (€)"]) { white-space: nowrap; font-family: var(--obs-font-mono); font-variant-numeric: tabular-nums; }
+.v2-admin td:is([data-label="Price"], [data-label="Quantity"], [data-label="Qty"], [data-label="Stock"], [data-label="Unit"], [data-label="Total"], [data-label="Amount (€)"]) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .v2-admin td img { max-width: 70px; max-height: 70px; object-fit: contain; }
 .v2-admin-image-fallback { display: inline-flex; align-items: center; justify-content: center; width: 64px; min-height: 48px; border: 1px dashed var(--obs-border-strong); border-radius: var(--obs-radius-sm); color: var(--obs-ink-muted); background: var(--obs-surface-subtle); font-size: .7rem; }
 .v2-admin canvas { max-width: 100%; }

@@ -54,6 +54,24 @@ public sealed class StorefrontCategoryProductV2MarkupTests
     }
 
     [Fact]
+    public void ProductPhotos_FillCardAndCartFramesAndKeepTheirRatioOnTheProductPage()
+    {
+        var css = Read(Storefront + "wwwroot/css/ui-v2-storefront.css");
+
+        Assert.Contains(".bs-v2-product-image img { display: block; width: 100%; height: 100%; object-fit: cover;", css);
+        Assert.Contains(".bs-v2-cart-image img { display: block; width: 100%; height: 100%; object-fit: cover; }", css);
+        Assert.Contains("aspect-ratio: auto 1.155;", css);
+    }
+
+    [Fact]
+    public void Figures_UseTheTextFontWithTabularDigits()
+    {
+        Assert.DoesNotContain("--obs-font-mono", Read(Storefront + "wwwroot/css/ui-v2-storefront.css"));
+        Assert.DoesNotContain("font-family: var(--obs-font-mono)", Read("BlazorShop.Presentation/BlazorShop.Web/wwwroot/css/obsidian-tokens.css"));
+        Assert.Contains("font-variant-numeric: tabular-nums;", Read("BlazorShop.Presentation/BlazorShop.Web/wwwroot/css/obsidian-tokens.css"));
+    }
+
+    [Fact]
     public void RouteStyles_AreScopedResponsiveAndKeyboardAccessible()
     {
         var css = Read(Storefront + "wwwroot/css/ui-v2-storefront.css");

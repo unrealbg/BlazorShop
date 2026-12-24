@@ -84,7 +84,7 @@
                         </div>
                         <div class="bs-v2-cart-line-controls">
                             <dl class="bs-v2-cart-prices">
-                                <div><dt>Unit Price</dt><dd>EUR @line.UnitPriceDisplay</dd></div>
+                                <div><dt>Unit Price</dt><dd>@StorefrontFormat.Price(line.UnitPrice)</dd></div>
                                 <div><dt>Line Total</dt><dd>@line.LineTotalDisplay</dd></div>
                             </dl>
                             <div class="bs-v2-cart-line-actions">
