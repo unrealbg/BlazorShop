@@ -75,6 +75,5 @@
 
 /* Prices, quantities, order numbers and other figures that must align */
 .obs-num {
-  font-family: var(--obs-font-mono);
   font-variant-numeric: tabular-nums;
 }

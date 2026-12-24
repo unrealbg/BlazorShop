@@ -46,6 +46,7 @@ namespace BlazorShop.Tests.Presentation.Storefront
         [InlineData("/css/obsidian-tokens.css", "text/css")]
         [InlineData("/fonts/InterVariable.woff2", "font/woff2")]
         [InlineData("/ui-v2/hero-chair.svg", "image/svg+xml")]
+        [InlineData("/images/products/canvas-weekender.webp", "image/webp")]
         public async Task UiV2StaticAssetEndpoint_ReturnsExpectedContentType(string path, string contentType)
         {
             using var client = _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });

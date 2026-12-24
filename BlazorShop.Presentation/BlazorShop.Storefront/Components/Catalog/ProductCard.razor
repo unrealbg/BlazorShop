@@ -51,8 +51,8 @@
             <h2 class="bs-v2-product-title">@Product.Name</h2>
         }
 
-        <div class="bs-v2-product-price"><span class="bs-v2-product-price-label">@PriceLabel</span> <span class="obs-num">€ @Product.Price</span></div>
-        <p class="bs-v2-product-description">@Truncate(Product.Description)</p>
+        <div class="bs-v2-product-price"><span class="bs-v2-product-price-label">@PriceLabel</span> <span class="obs-num">@StorefrontFormat.Price(Product.Price)</span></div>
+        <p class="bs-v2-product-description">@StorefrontFormat.Truncate(Product.Description, 110)</p>
         @if (Product.HasVariants)
         {
             <p class="bs-v2-product-variant-note">Choose a variant on the product page.</p>
@@ -92,13 +92,4 @@
     private string? ProductUrl => string.IsNullOrWhiteSpace(Product.Slug) ? null : StorefrontRoutes.Product(Product.Slug);
     private string? ProductPurchaseUrl => ProductUrl is null ? null : $"{ProductUrl}#purchase";
     private string UnitPriceValue => Product.Price.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-
-    private static string Truncate(string? value, int maxLength = 110)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Length <= maxLength)
-        {
-            return value ?? string.Empty;
-        }
-        return $"{value[..maxLength].TrimEnd()}...";
-    }
 }

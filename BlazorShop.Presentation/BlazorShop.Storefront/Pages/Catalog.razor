@@ -37,6 +37,9 @@
             <p class="bs-v2-catalog-notice" role="status">An unsupported sort or page was reset to its default.</p>
         }
         <div class="bs-v2-catalog-layout">
+            @* Small screens only: opens the filters without JavaScript. Outside the form, so it is never submitted. *@
+            <input id="catalog-filters-toggle" class="bs-v2-catalog-toggle" type="checkbox" autocomplete="off" />
+            <label for="catalog-filters-toggle" class="bs-v2-catalog-toggle-label">Filter and sort@(ActiveFilterCount > 0 ? $" ({ActiveFilterCount} active)" : null)</label>
             <form class="bs-v2-catalog-filters" method="get" action="@StorefrontRoutes.Catalog" aria-label="Catalog filters">
                 <h2>Find products</h2>
                 <div class="bs-v2-catalog-field">
@@ -119,6 +122,8 @@
     private SeoMetadataDto _metadata = new();
     private bool _unavailable;
     private bool _notFound;
+
+    private int ActiveFilterCount => (_query.SearchTerm is null ? 0 : 1) + (_query.CategoryId.HasValue ? 1 : 0) + (_query.Sort == "newest" ? 0 : 1);
 
     [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
     [SupplyParameterFromQuery(Name = "category")] public string? Category { get; set; }
