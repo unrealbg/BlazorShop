@@ -3,8 +3,10 @@ namespace BlazorShop.Tests.Presentation.Payments
     using System.Net;
     using System.Reflection;
 
+    using BlazorShop.Web.Components.Search;
     using BlazorShop.Web.Pages.Payments;
     using BlazorShop.Web.Services;
+    using BlazorShop.Web.Shared.CookieStorage;
     using BlazorShop.Web.Shared.CookieStorage.Contracts;
     using BlazorShop.Web.Shared.Models;
     using BlazorShop.Web.Shared.Models.Payment;
@@ -86,6 +88,30 @@ namespace BlazorShop.Tests.Presentation.Payments
             Assert.Equal(int.MaxValue, line.Quantity);
             Assert.Equal(decimal.MaxValue, line.UnitPrice);
             Assert.Equal("Unavailable", line.LineTotalDisplay);
+        }
+
+        [Fact]
+        public async Task SearchResult_LeavingThePageMergesItsItemsIntoTheSavedCart()
+        {
+            var saved = Guid.NewGuid();
+            var added = Guid.NewGuid();
+            string? written = null;
+            var cookies = new Mock<IBrowserCookieStorageService>();
+            cookies.Setup(service => service.GetAsync("my-cart")).ReturnsAsync($"[{{\"ProductId\":\"{saved}\",\"Quantity\":2}}]");
+            cookies.Setup(service => service.SetAsync("my-cart", It.IsAny<string>(), 30, "/"))
+                .Callback((string _, string value, int _, string _) => written = value).Returns(Task.CompletedTask);
+            var search = new SearchResult();
+            typeof(SearchResult).GetProperty("CookieStorageService", PrivateInstance)!.SetValue(search, cookies.Object);
+            var items = (List<ProcessCart>)typeof(SearchResult).GetField("_myCarts", PrivateInstance)!.GetValue(search)!;
+            items.Add(new ProcessCart { ProductId = saved, Quantity = 1 });
+            items.Add(new ProcessCart { ProductId = added, Quantity = 1 });
+
+            await search.DisposeAsync();
+
+            var cart = CartCookieParser.Parse(written).Items;
+            Assert.Equal(2, cart.Count);
+            Assert.Equal(3, cart.Single(item => item.ProductId == saved).Quantity);
+            Assert.Equal(1, cart.Single(item => item.ProductId == added).Quantity);
         }
 
         private static Cart CreateCart(Mock<IBrowserCookieStorageService> cookies, Mock<IProductService> products)

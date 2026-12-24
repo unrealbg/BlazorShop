@@ -1,28 +1,17 @@
+import { getCookie } from './cookieStorage.js';
+
 let handler = null;
 let lastCart = null;
 
-function readCookie(name) {
-  const nameEQ = encodeURIComponent(name) + '=';
-  const ca = document.cookie.split(';');
-  for (let i = 0; i < ca.length; i++) {
-    let c = ca[i].trim();
-    if (c.indexOf(nameEQ) === 0) {
-      const value = c.substring(nameEQ.length);
-      try { return decodeURIComponent(value); } catch { return value; }
-    }
-  }
-  return null;
-}
-
 export function getCartCookie() {
-  return readCookie('my-cart');
+  return getCookie('my-cart');
 }
 
 export function subscribeCartChanges(dotnet) {
   if (handler) return;
-  lastCart = readCookie('my-cart');
+  lastCart = getCookie('my-cart');
   handler = setInterval(() => {
-    const cur = readCookie('my-cart');
+    const cur = getCookie('my-cart');
     if (cur !== lastCart) {
       lastCart = cur;
       try { dotnet.invokeMethodAsync('RefreshCartCount'); } catch {}

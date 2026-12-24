@@ -28,6 +28,7 @@ routes=(
   '/account/profile|200|no-cache'
   '/css/site.css|200|no-cache'
   '/js/checkoutUi.js|200|no-cache'
+  '/js/cartCookieConfig.js|200|no-cache'
   '/missing-r04-check.css|404|no-cache'
 )
 

@@ -25,6 +25,7 @@ Set-Content -LiteralPath (Join-Path $fixture 'html/audit.css') -Value '.audit { 
 
 $container = docker run --detach --rm --publish 127.0.0.1::80 --add-host api:127.0.0.1 `
     --env BLAZORSHOP_STOREFRONT_BASE_URL=https://shop.example.test/ `
+    --env BLAZORSHOP_CART_COOKIE_DOMAIN=.example.test `
     --mount "type=bind,source=$fixture/default.conf.template,target=/etc/nginx/templates/default.conf.template,readonly" `
     @snippetMount `
     --mount "type=bind,source=$fixture/html,target=/usr/share/nginx/html,readonly" nginx:1.27.5-alpine3.21

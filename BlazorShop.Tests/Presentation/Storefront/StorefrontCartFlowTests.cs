@@ -298,6 +298,19 @@ namespace BlazorShop.Tests.Presentation.Storefront
             }
         }
 
+        [Theory]
+        [InlineData(".example.com")]
+        [InlineData("")]
+        public async Task CartRoute_PassesTheConfiguredCartCookieDomainToTheCommerceScript(string domain)
+        {
+            using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("CartCookie:Domain", domain));
+            using var client = StorefrontSeoAuditClientFactory.CreateClient(factory);
+            var html = await client.GetStringAsync(StorefrontRoutes.Cart);
+
+            Assert.Contains($"data-cart-cookie-domain=\"{domain}\"", html, StringComparison.Ordinal);
+            Assert.Contains("data-storefront-cart-page", html, StringComparison.Ordinal);
+        }
+
         [Fact]
         public async Task CommerceScript_RegistersToastAndCartPageSupport()
         {

@@ -199,9 +199,11 @@ jobs:
         run: |
           docker run --detach --name web-headers --publish 127.0.0.1:18081:80 \
             --add-host api:127.0.0.1 \
+            --env BLAZORSHOP_CART_COOKIE_DOMAIN=.example.com \
             --env BLAZORSHOP_STOREFRONT_BASE_URL=https://shop.example.com/ blazorshop-web:ci
           trap 'docker logs web-headers; docker rm --force web-headers' EXIT
           bash scripts/verify-web-security-headers.sh http://127.0.0.1:18081
+          test "$(curl --fail --silent --max-time 5 http://127.0.0.1:18081/js/cartCookieConfig.js)" = 'export const cartCookieDomain = ".example.com";'
 
       - name: Upload Tailwind CSS and compatibility evidence
         if: always()

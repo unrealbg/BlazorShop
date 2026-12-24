@@ -11,6 +11,7 @@
     using System.Text.Json;
 
     using BlazorShop.Web.Shared;
+    using BlazorShop.Web.Shared.CookieStorage;
 
     public partial class SearchResult : IAsyncDisposable
     {
@@ -216,7 +217,10 @@
         {
             if (_myCarts != null && _myCarts.Any())
             {
-                await CookieStorageService.SetAsync(Constant.Cart.Name, JsonSerializer.Serialize(_myCarts), 30, "/");
+                // _myCarts holds only the items added on this page; keep what the cart cookie already contains.
+                var savedCart = CartCookieParser.Parse(await CookieStorageService.GetAsync(Constant.Cart.Name)).Items;
+                var mergedCart = CartCookieParser.Parse(JsonSerializer.Serialize(savedCart.Concat(_myCarts))).Items;
+                await CookieStorageService.SetAsync(Constant.Cart.Name, JsonSerializer.Serialize(mergedCart), 30, "/");
             }
         }
     }
