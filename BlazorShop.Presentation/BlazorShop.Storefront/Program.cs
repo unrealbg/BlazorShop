@@ -79,7 +79,9 @@ app.Use(async (context, next) =>
 {
     var refreshName = app.Configuration["Api:RefreshTokenCookieName"] ?? "__Host-blazorshop-refresh";
     var demoName = app.Services.GetRequiredService<IOptions<DemoOptions>>().Value.CookieName;
-    if (context.Request.Cookies.ContainsKey(refreshName) || context.Request.Cookies.ContainsKey(demoName))
+    // The auth UI hint changes the account menu, so such a page must not be reused for another visitor.
+    if (context.Request.Cookies.ContainsKey(refreshName) || context.Request.Cookies.ContainsKey(demoName)
+        || context.Request.Cookies.ContainsKey(BlazorShop.Web.Shared.Constant.AuthUiHint.Name))
     {
         context.Response.OnStarting(() =>
         {

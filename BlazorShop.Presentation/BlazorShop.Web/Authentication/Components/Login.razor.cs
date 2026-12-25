@@ -17,6 +17,9 @@
 
         private string _message = string.Empty;
 
+        // The form appears only once this browser is known to have no session.
+        private bool _showForm;
+
         // The single-use ticket lives only in this component's memory: never in the URL, history
         // or browser storage. Leaving the page or "Back to sign in" discards it.
         private string? _passwordChangeTicket;
@@ -39,6 +42,7 @@
             var authenticationState = await this.AuthStateProvider.GetAuthenticationStateAsync();
             if (authenticationState.User.Identity?.IsAuthenticated != true)
             {
+                _showForm = true;
                 return;
             }
 

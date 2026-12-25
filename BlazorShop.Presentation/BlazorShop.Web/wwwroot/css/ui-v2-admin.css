@@ -69,7 +69,6 @@
 .v2-admin-image-fallback { display: inline-flex; align-items: center; justify-content: center; width: 64px; min-height: 48px; border: 1px dashed var(--obs-border-strong); border-radius: var(--obs-radius-sm); color: var(--obs-ink-muted); background: var(--obs-surface-subtle); font-size: .7rem; }
 .v2-admin canvas { max-width: 100%; }
 .v2-admin pre { white-space: pre-wrap; word-break: break-word; }
-.v2-admin .bs-toast-card { border: 1px solid var(--obs-chrome-border); border-radius: var(--obs-radius-md); }
 .v2-admin:has(dialog[open]) > .bs-toast-stack { visibility: hidden; }
 .v2-admin-dialog-feedback { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--obs-info-border); border-radius: var(--obs-radius-sm); color: var(--obs-info-ink); background: var(--obs-info-bg); }
 .v2-admin-dialog-feedback-error { border-color: var(--obs-danger-border); color: var(--obs-danger-ink); background: var(--obs-danger-bg); }

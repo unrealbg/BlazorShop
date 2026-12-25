@@ -12,6 +12,7 @@ using Microsoft.Playwright.Xunit;
 public sealed class CartCookieHostTests : PageTest
 {
     private const string CartName = "my-cart";
+    private const string AuthUiHintName = "blazorshop-auth-ui";
     private const string SharedDomain = ".example.test";
     private const string ShopHost = "shop.example.test";
     private const string AccountHost = "account.example.test";
@@ -53,6 +54,8 @@ public sealed class CartCookieHostTests : PageTest
             Assert.Null(await ReadClientCartAsync());
             Assert.Empty(await CartCookiesAsync());
         }
+
+        await AssertAuthUiHintAsync(SharedDomain, AccountHost);
     }
 
     [Fact]
@@ -114,7 +117,22 @@ public sealed class CartCookieHostTests : PageTest
             Assert.False(Assert.Single(await Context.CookiesAsync(), cookie => cookie.Name == "other").Secure);
             await InvokeClientStorageAsync($"removeCookie('{CartName}')", host);
             Assert.Empty(await CartCookiesAsync());
+            await AssertAuthUiHintAsync(host, host);
         }
+    }
+
+    // The storefront's account menu hint follows the cart's domain rule.
+    private async Task AssertAuthUiHintAsync(string domain, string host)
+    {
+        await InvokeClientStorageAsync($"setCookie('{AuthUiHintName}', 'user', 14)", host);
+        var hint = Assert.Single(await Context.CookiesAsync(), cookie => cookie.Name == AuthUiHintName);
+        Assert.Equal("user", hint.Value);
+        AssertCartAttributes(hint, domain);
+        await InvokeClientStorageAsync($"setCookie('{AuthUiHintName}', 'user', 30 / 1440)", host); // demo session: 30 minutes
+        hint = Assert.Single(await Context.CookiesAsync(), cookie => cookie.Name == AuthUiHintName);
+        Assert.InRange(hint.Expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 1700, 1801);
+        await InvokeClientStorageAsync($"removeCookie('{AuthUiHintName}')", host);
+        Assert.DoesNotContain(await Context.CookiesAsync(), cookie => cookie.Name == AuthUiHintName);
     }
 
     private async Task ServeHostsAsync(string cartDomain)

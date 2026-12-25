@@ -448,3 +448,20 @@
     .bs-v2-catalog-filters,.bs-v2-catalog-search .bs-v2-catalog-filters { grid-template-columns: minmax(0,1fr); padding: 18px; gap: 16px; }
     .bs-v2-catalog-filter-actions .bs-v2-button,.bs-v2-catalog-search .bs-v2-catalog-filter-actions .bs-v2-button { flex: 1 1 120px; }
 }
+/* Cart and page notices. Same look as Toast.razor.css in the Web app. */
+.bs-v2-toast-stack { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 100; display: flex; flex-direction: column; justify-content: flex-end; gap: .5rem; width: 100%; max-width: 360px; pointer-events: none;
+    /* On short screens the oldest toast is cut off below the header instead of covering it; one toast always fits. */
+    max-height: max(6rem, calc(100vh - 14rem)); clip-path: inset(0 -2rem -2rem); }
+.bs-v2-toast { --bs-v2-toast-accent: var(--obs-info); display: flex; flex-shrink: 0; align-items: flex-start; gap: .75rem; padding: .75rem .75rem .75rem 1rem; pointer-events: auto; border: 1px solid var(--obs-border); border-left: 4px solid var(--bs-v2-toast-accent); border-radius: var(--obs-radius-md); background: var(--obs-surface); color: var(--obs-ink); box-shadow: var(--obs-shadow-elevated); opacity: 0; transform: translateY(8px); transition: opacity 180ms ease, transform 180ms ease; }
+.bs-v2-toast.is-visible { opacity: 1; transform: none; }
+.bs-v2-toast[data-level="success"] { --bs-v2-toast-accent: var(--obs-success); }
+.bs-v2-toast[data-level="warning"] { --bs-v2-toast-accent: var(--obs-warning); }
+.bs-v2-toast[data-level="error"] { --bs-v2-toast-accent: var(--obs-danger); }
+.bs-v2-toast-accent { flex-shrink: 0; margin-top: 2px; color: var(--bs-v2-toast-accent); }
+.bs-v2-toast svg { display: block; width: 20px; height: 20px; }
+.bs-v2-toast-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bs-v2-toast-heading { margin: 0; font-size: .9rem; font-weight: 650; line-height: 1.5rem; }
+.bs-v2-toast-message { margin: 0; color: var(--obs-ink-secondary); font-size: .85rem; line-height: 1.45; }
+.bs-v2-toast-close { display: grid; flex-shrink: 0; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: var(--obs-radius-sm); background: transparent; color: var(--obs-ink-muted); cursor: pointer; }
+.bs-v2-toast-close:hover { background: var(--obs-canvas); color: var(--obs-ink); }
+@media (max-width: 480px) { .bs-v2-toast-stack { right: 1rem; left: 1rem; width: auto; max-width: none; } }
