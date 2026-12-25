@@ -89,6 +89,19 @@
         public static class Administration
         {
             public const string AdminRole = "Admin";
+            public const string CustomerRole = "User";
+
+            // Present only in the token of a temporary demo session; the API issues it under this name.
+            public const string DemoSessionClaimType = "blazorshop_demo_session";
+        }
+
+        // Readable cookie that tells the storefront which account menu to draw. It holds only one of
+        // these two values and is never proof of a session: any visitor can set it.
+        public static class AuthUiHint
+        {
+            public const string Name = "blazorshop-auth-ui";
+            public const string Customer = "user";
+            public const string Admin = "admin";
         }
 
         public static class AdminUsers

@@ -11,6 +11,12 @@
         <h1>Complete your order</h1>
         <p class="v2-muted">Review your items and choose an available payment method.</p>
     </header>
+    <AuthorizeView>
+        @if (IsAdminWithoutCustomerRole(context.User))
+        {
+            <div role="alert" class="v2-checkout-notice v2-checkout-warning">Admin accounts cannot place customer orders. Sign in with a customer account to complete checkout. Signing out empties the cart.</div>
+        }
+    </AuthorizeView>
     @if (!string.IsNullOrWhiteSpace(_cartCookieWarning))
     {
         <div role="alert" class="v2-checkout-notice v2-checkout-warning">@_cartCookieWarning</div>
@@ -90,7 +96,7 @@
                 }
                 <AuthorizeView>
                     <Authorized>
-                        <button type="button" class="bs-button bs-button-primary v2-full" disabled="@(HasUnavailableCartLines || _isSavingCart || _isPaymentMethodsLoading || !string.IsNullOrWhiteSpace(_paymentMethodsError) || _processingMethodId.HasValue)" @onclick="() => _showPaymentDialog = true">@(_isPaymentMethodsLoading ? "Loading payment methods..." : "Checkout")</button>
+                        <button type="button" class="bs-button bs-button-primary v2-full" disabled="@(IsAdminWithoutCustomerRole(context.User) || HasUnavailableCartLines || _isSavingCart || _isPaymentMethodsLoading || !string.IsNullOrWhiteSpace(_paymentMethodsError) || _processingMethodId.HasValue)" @onclick="() => _showPaymentDialog = true">@(_isPaymentMethodsLoading ? "Loading payment methods..." : "Checkout")</button>
                     </Authorized>
                     <NotAuthorized>
                         <button type="button" class="bs-button bs-button-primary v2-full" @onclick="() => Checkout()">Checkout</button>

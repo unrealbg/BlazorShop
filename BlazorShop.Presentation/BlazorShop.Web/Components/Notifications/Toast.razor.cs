@@ -5,6 +5,8 @@
 
     public partial class Toast : IDisposable
     {
+        private const int MaxVisibleToasts = 3;
+
         private List<ToastModel> _toasts = new();
 
         protected override void OnInitialized()
@@ -42,6 +44,12 @@
                 };
 
                 this._toasts.Add(newToast);
+                while (this._toasts.Count > MaxVisibleToasts)
+                {
+                    this._toasts[0].CancellationTokenSource.Cancel();
+                    this._toasts.RemoveAt(0);
+                }
+
                 await this.InvokeAsync(this.StateHasChanged);
                 await this.DelayToastDismissal(newToast);
             }
@@ -79,18 +87,6 @@
                 this.InvokeAsync(this.StateHasChanged);
             }
         }
-
-        //private string GetToastPosition(ToastModel toast)
-        //{
-        //    return toast.Position switch
-        //        {
-        //            ToastPosition.TopRight => ToastPositions.TopRight,
-        //            ToastPosition.TopLeft => ToastPositions.TopLeft,
-        //            ToastPosition.BottomRight => ToastPositions.BottomRight,
-        //            ToastPosition.BottomLeft => ToastPositions.BottomLeft,
-        //            _ => ToastPositions.Default
-        //        };
-        //}
 
         private string GetToastIcon(ToastModel toast)
         {

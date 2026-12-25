@@ -1,6 +1,7 @@
 ﻿namespace BlazorShop.Web.Pages.Payments
 {
     using System.Net;
+    using System.Security.Claims;
     using System.Text.Json;
 
     using BlazorShop.Domain.Contracts.Payment;
@@ -85,6 +86,10 @@
             _paymentMethods = paymentMethodsResult.Data ?? [];
             _isPaymentMethodsLoading = false;
         }
+
+        // The API accepts orders only from the customer role. This check just explains it before the attempt.
+        private static bool IsAdminWithoutCustomerRole(ClaimsPrincipal user) =>
+            user.IsInRole(Constant.Administration.AdminRole) && !user.IsInRole(Constant.Administration.CustomerRole);
 
         private bool HasUnavailableCartLines => _cartLines.Any(line => line.IsUnavailable);
 
