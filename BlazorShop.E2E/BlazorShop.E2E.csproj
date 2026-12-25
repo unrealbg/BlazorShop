@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Include="..\BlazorShop.Tests\TestUtilities\SyntheticBankTransfer.cs" Link="Fixtures\SyntheticBankTransfer.cs" />
+    <Compile Include="..\BlazorShop.Tests\TestUtilities\TestShippingAddress.cs" Link="Fixtures\TestShippingAddress.cs" />
     <ProjectReference Include="..\BlazorShop.AppHost\BlazorShop.AppHost.csproj" />
     <ProjectReference Include="..\BlazorShop.Infrastructure\BlazorShop.Infrastructure.csproj" />
   </ItemGroup>

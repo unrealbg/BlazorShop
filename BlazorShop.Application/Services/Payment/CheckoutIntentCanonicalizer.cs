@@ -52,7 +52,7 @@ namespace BlazorShop.Application.Services.Payment
                 .OrderBy(line => line.ProductId)
                 .ThenBy(line => line.VariantId)
                 .ToArray();
-            var canonical = new StringBuilder("checkout-v1\n")
+            var canonical = new StringBuilder("checkout-v2\n")
                 .Append("payment:")
                 .Append(checkout.PaymentMethodId.ToString("N"))
                 .Append('\n');
@@ -68,6 +68,8 @@ namespace BlazorShop.Application.Services.Payment
                     .Append(line.Quantity.ToString(CultureInfo.InvariantCulture))
                     .Append('\n');
             }
+
+            ShippingAddressDto.AppendIntent(canonical, checkout.ShippingAddress);
 
             var fingerprint = Convert.ToHexStringLower(
                 SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())));

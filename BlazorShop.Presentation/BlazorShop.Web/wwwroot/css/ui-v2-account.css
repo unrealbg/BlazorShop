@@ -45,9 +45,9 @@
 .v2-store-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--obs-ink-secondary); font-size: .85rem; font-weight: 600; }
 .v2-store-link:hover { color: var(--v2-accent); }
 .v2-header-actions { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: flex-end; }
-.v2-workspace :is(a, button, summary, input):focus-visible { outline: 3px solid var(--v2-focus); outline-offset: 3px; }
+.v2-workspace :is(a, button, summary, input, textarea):focus-visible { outline: 3px solid var(--v2-focus); outline-offset: 3px; }
 /* app.css draws a 1px green outline on valid edited fields; it must not replace the focus ring. */
-.v2-workspace input:not([type="checkbox"]):focus-visible { outline: 3px solid var(--v2-focus); }
+.v2-workspace :is(input:not([type="checkbox"]), textarea):focus-visible { outline: 3px solid var(--v2-focus); }
 .v2-skip { position: fixed; top: -100px; left: 16px; z-index: 100; padding: 12px 18px; background: var(--obs-surface); border: 2px solid var(--v2-primary); border-radius: var(--obs-radius-sm); }
 .v2-skip:focus { top: 12px; }
 .v2-workspace h1 { font-size: clamp(1.75rem, 3vw, 2.2rem); line-height: 1.2; letter-spacing: -.035em; font-weight: 710; }
@@ -71,10 +71,26 @@
 .v2-full { width: 100%; }
 .v2-workspace .form-floating { display: flex; flex-direction: column-reverse; position: static; margin: 0; }
 .v2-workspace .form-floating > label { position: static; transform: none; pointer-events: auto; height: auto; padding: 0; margin: 0 0 6px; background: transparent; color: var(--obs-ink); font-size: .8rem; font-weight: 650; opacity: 1; }
-.v2-workspace input:not([type="checkbox"]):not([type="radio"]) { width: 100%; min-width: 0; min-height: 46px; padding: 11px 13px; border: 1px solid var(--obs-border-strong); border-radius: var(--obs-radius-sm); color: var(--v2-ink); background: var(--obs-surface); font-size: .95rem; line-height: 1.5; }
+.v2-workspace :is(input:not([type="checkbox"]):not([type="radio"]), textarea) { width: 100%; min-width: 0; min-height: 46px; padding: 11px 13px; border: 1px solid var(--obs-border-strong); border-radius: var(--obs-radius-sm); color: var(--v2-ink); background: var(--obs-surface); font-size: .95rem; line-height: 1.5; }
 .v2-workspace .validation-message, .v2-workspace .validation-summary-errors { color: var(--obs-danger-ink); font-size: .82rem; margin-top: 6px; }
-.v2-workspace input.invalid { border-color: var(--obs-danger-ink); }
+.v2-workspace :is(input, textarea).invalid { border-color: var(--obs-danger-ink); }
 .v2-workspace label { font-size: .8rem; font-weight: 650; }
+.v2-address-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; margin-top: 16px; }
+/* Room for one message line: a message that appears on blur must not move the submit button away from the click that caused the blur. */
+.v2-address-form [id$="-error"] { display: flow-root; min-height: 28px; }
+.v2-address-form > div { min-width: 0; }
+.v2-address-form .v2-address-full { grid-column: 1 / -1; }
+.v2-address-form label { display: block; margin-bottom: 6px; }
+.v2-address-fieldset { min-width: 0; margin: 24px 0 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--v2-line); }
+.v2-address-fieldset legend { float: left; width: 100%; padding: 0; font-size: 1.05rem; font-weight: 650; }
+.v2-address-fieldset legend + * { clear: both; padding-top: 6px; }
+.v2-inline-link { color: var(--v2-accent); font-weight: 650; text-decoration: underline; }
+/* Order address snapshot, in the customer and admin order views. */
+.v2-address { margin-top: 8px; color: var(--obs-ink); overflow-wrap: anywhere; }
+.v2-address p { margin: 0; }
+.v2-address address { font-style: normal; line-height: 1.6; }
+.v2-address-label { font-weight: 650; }
+.v2-address .v2-address-notes { margin-top: 8px; color: var(--obs-ink-secondary); white-space: pre-line; }
 .v2-divider { display: flex; align-items: center; gap: 12px; margin: 22px 0; font-size: .78rem; color: var(--obs-ink-muted); }
 .v2-divider::before, .v2-divider::after { content: ""; height: 1px; background: var(--v2-line); flex: 1; }
 .v2-demo { border-top: 1px solid var(--v2-line); margin-top: 24px; padding-top: 18px; }
@@ -138,6 +154,7 @@
 }
 @media (max-width: 480px) {
     .v2-registration .v2-form { grid-template-columns: 1fr; }
+    .v2-address-form { grid-template-columns: minmax(0, 1fr); }
     .v2-workspace-container { width: calc(100% - 28px); }
     .v2-workspace-header > div { gap: 12px; flex-wrap: wrap; min-height: 68px; }
     .v2-header-actions { gap: 12px; }

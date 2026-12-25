@@ -360,6 +360,7 @@ public sealed class BankTransferConfigurationHttpTests(PostgreSqlFixture databas
         {
             PaymentMethodId = methodId ?? PaymentMethodIds.BankTransfer,
             Carts = [new CartLineRequest(productId, null, quantity)],
+            ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
         });
         return await api.SendRawAsync(request);
     }

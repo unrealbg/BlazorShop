@@ -30,8 +30,11 @@
 
         Task<bool> ConfirmEmailAsync(AppUser user, string token);
 
-        /// <summary>Updates the profile fields only; the sign-in email and user name never change here.</summary>
-        Task<bool> UpdateUserAsync(string userId, string fullName, string? phoneNumber);
+        /// <summary>
+        /// Updates the profile fields only; the sign-in email and user name never change here.
+        /// A null <paramref name="defaultShippingAddress"/> keeps the saved address.
+        /// </summary>
+        Task<bool> UpdateUserAsync(string userId, string fullName, string? phoneNumber, DefaultShippingAddress? defaultShippingAddress);
 
         /// <summary>Whether another account already uses <paramref name="email"/> as its email or user name.</summary>
         Task<bool> IsEmailInUseAsync(string email, string exceptUserId);

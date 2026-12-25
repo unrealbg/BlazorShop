@@ -11,6 +11,8 @@ namespace BlazorShop.Tests.Application.Services.Authentication
     using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Application.Services.Contracts.Logging;
     using BlazorShop.Application.Validations;
+    using BlazorShop.Application.Validations.Authentication;
+    using BlazorShop.Domain.Constants;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
@@ -56,6 +58,9 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _confirmationStoreMock.Setup(store => store.RegisterCustomerAsync(It.IsAny<AppUser>())).ReturnsAsync(RegistrationCommitResult.Created);
             _confirmationStoreMock.Setup(store => store.RequestDeliveryAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(ConfirmationRequestResult.Queued);
 
+            _validationServiceMock.Setup(service => service.ValidateAsync(It.IsAny<UpdateProfile>(), It.IsAny<IValidator<UpdateProfile>>()))
+                .Returns((UpdateProfile profile, IValidator<UpdateProfile> validator) => new ValidationService().ValidateAsync(profile, validator));
+
             _authenticationService = CreateAuthenticationService();
         }
 
@@ -76,7 +81,8 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 Options.Create(identityConfirmationOptions ?? new IdentityConfirmationOptions()),
                 _accessTokenValidationCacheMock.Object,
                 _requiredPasswordChangeValidatorMock.Object,
-                _passwordChangeTicketsMock.Object);
+                _passwordChangeTicketsMock.Object,
+                new UpdateProfileValidator());
         }
 
         [Fact]
@@ -1022,7 +1028,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
         {
             _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
                 .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
-            _userManagerMock.Setup(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000"))
+            _userManagerMock.Setup(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000", null))
                 .ReturnsAsync(true);
 
             var result = await _authenticationService.UpdateProfile(
@@ -1030,7 +1036,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 new UpdateProfile { FullName = "New Name", Email = email, PhoneNumber = "+359888000000" });
 
             Assert.True(result.Success, result.Message);
-            _userManagerMock.Verify(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000"), Times.Once);
+            _userManagerMock.Verify(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000", null), Times.Once);
         }
 
         [Fact]
@@ -1045,7 +1051,74 @@ namespace BlazorShop.Tests.Application.Services.Authentication
 
             Assert.False(result.Success);
             Assert.Equal("Use Change email to change your email address.", result.Message);
-            _userManagerMock.Verify(u => u.UpdateUserAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+            _userManagerMock.Verify(u => u.UpdateUserAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DefaultShippingAddress?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task UpdateProfile_SavesTheTrimmedDefaultAddress_AndClearsBlankFields()
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
+                .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
+            DefaultShippingAddress? saved = null;
+            _userManagerMock.Setup(u => u.UpdateUserAsync("user-1", "New Name", null, It.IsAny<DefaultShippingAddress?>()))
+                .Callback((string _, string _, string? _, DefaultShippingAddress? address) => saved = address)
+                .ReturnsAsync(true);
+
+            var result = await _authenticationService.UpdateProfile("user-1", new UpdateProfile
+            {
+                FullName = "New Name",
+                DefaultShippingAddress = new DefaultShippingAddress
+                {
+                    AddressLine1 = "  10 Test Street ",
+                    AddressLine2 = "   ",
+                    City = " Sofia",
+                    PostalCode = "1000 ",
+                    Country = "Bulgaria",
+                },
+            });
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(
+                new DefaultShippingAddress { AddressLine1 = "10 Test Street", City = "Sofia", PostalCode = "1000", Country = "Bulgaria" },
+                saved);
+        }
+
+        [Fact]
+        public async Task UpdateProfile_RejectsAnOverlongDefaultAddress_WithoutUpdatingAnything()
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
+                .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
+
+            var result = await _authenticationService.UpdateProfile("user-1", new UpdateProfile
+            {
+                FullName = "New Name",
+                DefaultShippingAddress = new DefaultShippingAddress { City = new string('c', OrderConstraints.ShippingCityMaxLength + 1) },
+            });
+
+            Assert.False(result.Success);
+            Assert.Contains("City must be 100 characters or fewer.", result.Message);
+            _userManagerMock.Verify(u => u.UpdateUserAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DefaultShippingAddress?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetProfile_ReturnsTheSavedContactAndAddress_AndNullForAMissingUser()
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1")).ReturnsAsync(new AppUser
+            {
+                Id = "user-1",
+                FullName = "Customer",
+                Email = "customer@example.com",
+                PhoneNumber = "+359888000000",
+                ShippingAddressLine1 = "10 Test Street",
+                ShippingCity = "Sofia",
+            });
+
+            var profile = await _authenticationService.GetProfile("user-1");
+
+            Assert.NotNull(profile);
+            Assert.Equal(("Customer", "customer@example.com", "+359888000000"), (profile.FullName, profile.Email, profile.PhoneNumber));
+            Assert.Equal(new DefaultShippingAddress { AddressLine1 = "10 Test Street", City = "Sofia" }, profile.DefaultShippingAddress);
+            Assert.Null(await _authenticationService.GetProfile("missing"));
         }
     }
 }

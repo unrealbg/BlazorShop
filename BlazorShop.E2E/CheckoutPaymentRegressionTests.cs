@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using BlazorShop.Domain.Entities.Payment;
+using BlazorShop.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 
@@ -92,11 +93,19 @@ public sealed partial class CheckoutPaymentTests
                     Assert.Equal(OrderPaymentStatus.Pending, order.PaymentStatus);
                     Assert.Equal(FulfillmentStatus.NotStarted, order.FulfillmentStatus);
                     Assert.Equal(data.VariantPrice * 2, order.TotalAmount);
+                    var address = TestShippingAddress.Create();
+                    Assert.Equal(
+                        (address.RecipientName, address.Phone, address.AddressLine1, address.AddressLine2, address.City, address.PostalCode, address.Country, address.Notes),
+                        (order.ShippingRecipientName, order.ShippingPhone, order.ShippingAddressLine1, order.ShippingAddressLine2,
+                            order.ShippingCity, order.ShippingPostalCode, order.ShippingCountry, order.ShippingNotes));
                     var reservation = await db.InventoryReservations.SingleAsync(row => row.OrderId == orderId);
                     Assert.Equal(method == "Bank Transfer" ? InventoryReservationStatus.Reserved : InventoryReservationStatus.Consumed, reservation.Status);
                     Assert.Empty(await db.PaymentTransactions.Where(row => row.OrderId == orderId).ToListAsync());
                     Assert.Single(await db.Orders.Where(order => order.UserId == data.UserId).ToListAsync());
                 });
+                await Page.GotoAsync(new Uri(application.WebBaseUrl, $"account/orders/{orderId:D}").ToString());
+                await Expect(Page.GetByTestId("order-shipping-address")).ToContainTextAsync("10 Test Street");
+                await Expect(Page.GetByTestId("order-shipping-address")).ToContainTextAsync("Ring twice");
                 await Page.GotoAsync(new Uri(application.WebBaseUrl, "authentication/logout").ToString());
                 await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Exact = true })).ToBeVisibleAsync();
             }
@@ -120,7 +129,22 @@ public sealed partial class CheckoutPaymentTests
             await Page.UnrouteAsync("**/api/payment/methods");
             await Page.GetByRole(AriaRole.Button, new() { Name = "Retry payment methods", Exact = true }).ClickAsync();
             await Page.SetViewportSizeAsync(320, 1000);
+            // An incomplete address keeps the payment dialog closed and moves focus to the first problem.
+            // A message that appears on blur must not move the button: the click that caused the blur would miss it.
+            var checkoutButton = Page.GetByRole(AriaRole.Button, new() { Name = "Checkout", Exact = true });
+            var buttonTop = (await checkoutButton.BoundingBoxAsync())!.Y;
+            await Page.GetByTestId("ship-name").FillAsync(" ");
+            await Page.GetByTestId("ship-name").PressAsync("Tab");
+            await Expect(Page.GetByText("Recipient name is required.", new() { Exact = true })).ToBeVisibleAsync();
+            Assert.Equal(buttonTop, (await checkoutButton.BoundingBoxAsync())!.Y, 1.0);
+            await checkoutButton.ClickAsync();
+            await Expect(Page.GetByTestId("shipping-address-error")).ToBeVisibleAsync();
+            await Expect(Page.GetByTestId("ship-name")).ToBeFocusedAsync();
+            await Expect(Page.GetByText("City is required.", new() { Exact = true })).ToBeVisibleAsync();
+            await Expect(Page.Locator("dialog[open]")).ToHaveCountAsync(0);
+            await CaptureAllAsync("checkout-address-invalid");
             await OpenPaymentAsync();
+            await Expect(Page.GetByTestId("shipping-address-error")).ToHaveCountAsync(0);
             await AssertDialogKeyboardAsync();
             await Page.Keyboard.PressAsync("Escape");
             await Expect(Page.Locator("dialog[open]")).ToHaveCountAsync(0);
@@ -303,8 +327,21 @@ public sealed partial class CheckoutPaymentTests
         await Expect(Page.GetByRole(AriaRole.Row).Filter(new() { HasText = data.VariantProductName })).ToBeVisibleAsync();
     }
 
+    private async Task FillShippingAddressAsync()
+    {
+        var address = TestShippingAddress.Create();
+        foreach (var (id, value) in new[]
+        {
+            ("ship-name", address.RecipientName), ("ship-phone", address.Phone), ("ship-line1", address.AddressLine1),
+            ("ship-line2", address.AddressLine2), ("ship-city", address.City), ("ship-postal", address.PostalCode),
+            ("ship-country", address.Country), ("ship-notes", address.Notes),
+        })
+            await Page.GetByTestId(id).FillAsync(value!);
+    }
+
     private async Task OpenPaymentAsync()
     {
+        await FillShippingAddressAsync();
         var button = Page.GetByRole(AriaRole.Button, new() { Name = "Checkout", Exact = true });
         await Expect(button).ToBeEnabledAsync();
         await button.ClickAsync();

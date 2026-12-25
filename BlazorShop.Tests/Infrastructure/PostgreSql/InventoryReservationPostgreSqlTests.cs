@@ -240,6 +240,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Options.Create(new CheckoutIdempotencyOptions()),
                 Options.Create(new CommerceOptions { Currency = "EUR" }),
                 Options.Create(new StripeOptions()),
+                new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
 
             var result = await orchestrator.CheckoutAsync(
@@ -247,6 +248,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 {
                     PaymentMethodId = PaymentMethodIds.CreditCard,
                     Carts = [new CartLineRequest(productId, null, 1)],
+                    ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
                 },
                 "user-1",
                 Guid.NewGuid());
@@ -278,6 +280,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 {
                     PaymentMethodId = PaymentMethodIds.CashOnDelivery,
                     Carts = [new CartLineRequest(productId, null, 1)],
+                    ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
                 },
                 "customer-1",
                 Guid.NewGuid());
@@ -323,6 +326,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 {
                     PaymentMethodId = PaymentMethodIds.BankTransfer,
                     Carts = [new CartLineRequest(productId, null, 1)],
+                    ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
                 },
                 "customer-1",
                 Guid.NewGuid());
@@ -379,6 +383,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 {
                     PaymentMethodId = PaymentMethodIds.CreditCard,
                     Carts = [new CartLineRequest(productId, null, 1)],
+                    ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
                 },
                 "customer-1",
                 Guid.NewGuid());
@@ -816,6 +821,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Options.Create(new CheckoutIdempotencyOptions()),
                 Options.Create(new CommerceOptions { Currency = "EUR" }),
                 Options.Create(new StripeOptions()),
+                new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
         }
 

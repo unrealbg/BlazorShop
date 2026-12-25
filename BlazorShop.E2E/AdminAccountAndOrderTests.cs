@@ -34,6 +34,7 @@ public sealed partial class AdminOperationsTests
             await Button(Page.Locator("main"), "Details").ClickAsync();
             await Expect(Dialog).ToContainTextAsync(data.VariantSku);
             await Expect(Dialog).ToContainTextAsync("62.50");
+            await Expect(Dialog.GetByTestId("order-shipping-address")).ToHaveTextAsync("No shipping address recorded");
             await CaptureWidthsAsync("order-details");
             await Button(Dialog, "Close").Last.ClickAsync();
             await Button(Page.Locator("main"), "Edit").ClickAsync();

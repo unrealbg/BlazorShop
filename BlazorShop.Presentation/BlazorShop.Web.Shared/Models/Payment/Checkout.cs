@@ -10,5 +10,7 @@
 
         [Required]
         public IEnumerable<CartLineRequest> Carts { get; set; } = [];
+
+        public ShippingAddressDto? ShippingAddress { get; set; }
     }
 }

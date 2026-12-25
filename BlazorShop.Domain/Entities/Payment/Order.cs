@@ -42,6 +42,23 @@ namespace BlazorShop.Domain.Entities.Payment
 
         public string? BillingAddressSnapshot { get; set; }
 
+        // Purchase-time delivery address. Null only on orders placed before checkout collected one.
+        public string? ShippingRecipientName { get; set; }
+
+        public string? ShippingPhone { get; set; }
+
+        public string? ShippingAddressLine1 { get; set; }
+
+        public string? ShippingAddressLine2 { get; set; }
+
+        public string? ShippingCity { get; set; }
+
+        public string? ShippingPostalCode { get; set; }
+
+        public string? ShippingCountry { get; set; }
+
+        public string? ShippingNotes { get; set; }
+
         public ICollection<OrderLine> Lines { get; set; } = new List<OrderLine>();
 
         public ICollection<PaymentTransaction> PaymentTransactions { get; set; } = new List<PaymentTransaction>();
