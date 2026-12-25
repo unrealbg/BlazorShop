@@ -20,24 +20,24 @@ public sealed class StorefrontVisualTests(E2EApplicationFixture application) : P
         Directory.CreateDirectory(directory);
         try
         {
-            foreach (var width in new[] { 320, 390, 768, 1440 })
+            foreach (var width in new[] { 320, 390, 768, 1024, 1280, 1440 })
             {
                 await Page.SetViewportSizeAsync(width, 1000);
                 await Page.GotoAsync(application.StorefrontBaseUrl.ToString());
-                await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Discover great products.", Exact = true }))
+                await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Start your favorite shopping", Exact = true }))
                     .ToBeVisibleAsync();
                 var hero = Page.Locator(".bs-v2-hero-actions");
-                await hero.GetByRole(AriaRole.Link, new() { Name = "Shop now", Exact = true }).ClickAsync();
+                await hero.GetByRole(AriaRole.Link, new() { Name = "Buy Now", Exact = true }).ClickAsync();
                 await Expect(Page).ToHaveURLAsync(new Uri(application.StorefrontBaseUrl, "#latest").ToString());
                 await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Latest Products", Exact = true })).ToBeInViewportAsync();
                 var productsHeading = await Page.Locator("#home-products-heading").BoundingBoxAsync();
                 var header = await Page.Locator(".bs-v2-storefront-header").BoundingBoxAsync();
                 Assert.NotNull(productsHeading);
                 Assert.NotNull(header);
-                Assert.True(width > 980 || header.Height <= 124, $"The sticky header takes {header.Height}px at {width}px.");
-                Assert.True(productsHeading.Y >= header.Y + header.Height, "Shop now must leave the product heading below the sticky header.");
-                await hero.GetByRole(AriaRole.Link, new() { Name = "New arrivals", Exact = true }).ClickAsync();
-                await Expect(Page).ToHaveURLAsync(new Uri(application.StorefrontBaseUrl, "new-releases").ToString());
+                Assert.True(width > 1259 || header.Height <= 124, $"The sticky header takes {header.Height}px at {width}px.");
+                Assert.True(productsHeading.Y >= header.Y + header.Height, "Buy Now must leave the product heading below the sticky header.");
+                await hero.GetByRole(AriaRole.Link, new() { Name = "Today's Deals", Exact = true }).ClickAsync();
+                await Expect(Page).ToHaveURLAsync(new Uri(application.StorefrontBaseUrl, "todays-deals").ToString());
                 await Page.GotoAsync(application.StorefrontBaseUrl.ToString());
                 Assert.True(await Page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
                 var art = Page.GetByRole(AriaRole.Img, new() { Name = "Canvas weekender bag with leather straps", Exact = true });
@@ -55,8 +55,8 @@ public sealed class StorefrontVisualTests(E2EApplicationFixture application) : P
                 await account.PressAsync("Enter");
 
                 var mobileMenu = Page.Locator(".bs-v2-mobile-nav > summary");
-                var navigation = Page.GetByRole(AriaRole.Navigation, new() { Name = width <= 980 ? "Mobile shop navigation" : "Primary shop navigation", Exact = true });
-                if (width <= 980)
+                var navigation = Page.GetByRole(AriaRole.Navigation, new() { Name = width <= 1259 ? "Mobile shop navigation" : "Primary shop navigation", Exact = true });
+                if (width <= 1259)
                 {
                     await mobileMenu.FocusAsync();
                     await mobileMenu.PressAsync("Enter");

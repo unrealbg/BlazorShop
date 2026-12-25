@@ -8,7 +8,7 @@
     <Toast />
     <a class="v2-admin-skip" href="@(NavigationManager.Uri.Split('#')[0] + "#admin-content")" @onclick="FocusContentAsync" @onclick:preventDefault>Skip to content</a>
     <aside class="v2-admin-sidebar">
-        <a href="/admin" class="v2-admin-brand">Blazor<span>Shop</span><small>Admin workspace</small></a>
+        <a href="/admin" class="v2-admin-brand"><BrandMark Tag="Admin workspace" /></a>
         <nav aria-label="Admin navigation"><AdminNavigation /></nav>
     </aside>
     <div class="v2-admin-workspace">
