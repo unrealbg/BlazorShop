@@ -49,7 +49,12 @@ public sealed class ObsidianTokensTests
     [InlineData("danger-ink", "danger-bg", "surface", "canvas")]
     [InlineData("info-ink", "info-bg", "surface", "canvas")]
     [InlineData("ink-secondary", "surface", "surface-subtle", "canvas")]
+    [InlineData("ink-muted", "surface", "surface-subtle", "canvas")]
     [InlineData("accent-hover", "accent-soft", "surface", "canvas")]
+    [InlineData("on-brand", "brand", "brand-hover")]
+    [InlineData("brand-ink", "brand-soft", "surface", "canvas")]
+    [InlineData("ink", "brand-soft")]
+    [InlineData("surface", "primary", "primary-hover", "success-ink")]
     [InlineData("accent", "surface", "canvas")]
     [InlineData("surface", "accent", "accent-hover")]
     [InlineData("chrome-ink", "chrome-bg", "chrome-surface", "chrome-hover")]
@@ -111,6 +116,53 @@ public sealed class ObsidianTokensTests
         Assert.Contains("ChartLineColor = \"#2563EB\"", dashboard);
         Assert.Contains("--obs-border: #E2E8F0;", tokens);
         Assert.Contains("token(\"--obs-border\", \"#E2E8F0\")", interop);
+    }
+
+    [Theory]
+    [InlineData("BlazorShop.Presentation/BlazorShop.Storefront/wwwroot/css/ui-v2-storefront.css")]
+    [InlineData("BlazorShop.Presentation/BlazorShop.Web/wwwroot/css/ui-v2-account.css")]
+    public void AmberButtonsAndBadges_UseDarkText(string path)
+    {
+        // Selected navigation items only draw a thin amber edge, so just filled backgrounds count here.
+        var filled = Regex.Matches(Read(path), "\\{(?<body>[^}]*background: var\\(--obs-brand(-hover)?\\);[^}]*)\\}")
+            .Select(match => match.Groups["body"].Value)
+            .Where(body => Regex.IsMatch(body, "(?<![-a-z])color:"))
+            .ToArray();
+
+        Assert.NotEmpty(filled);
+        Assert.All(filled, body => Assert.Contains("color: var(--obs-on-brand);", body, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("BlazorShop.Presentation/BlazorShop.Storefront")]
+    [InlineData("BlazorShop.Presentation/BlazorShop.Web")]
+    public void Markup_NeverPutsWhiteTextOnAmber(string project)
+    {
+        var components = Directory.EnumerateFiles(Path.Combine(Root(), project), "*.razor", SearchOption.AllDirectories)
+            .Where(file => !Regex.IsMatch(file, @"[\\/](bin|obj|node_modules)[\\/]"))
+            .ToArray();
+
+        Assert.NotEmpty(components);
+        Assert.All(components, file => Assert.DoesNotMatch(
+            "class=\"(?=[^\"]*\\bbg-amber-[45]00\\b)[^\"]*\\btext-white\\b",
+            File.ReadAllText(file)));
+    }
+
+    [Fact]
+    public void BrandEmblem_IsTheSameInlineSvgInBothAppsAndTheFavicon()
+    {
+        var emblems = new[]
+        {
+            "BlazorShop.Presentation/BlazorShop.Storefront/Components/Layout/BrandMark.razor",
+            "BlazorShop.Presentation/BlazorShop.Web/Layout/BrandMark.razor",
+            "BlazorShop.Presentation/BlazorShop.Web/wwwroot/favicon.svg",
+        }.Select(Read).ToArray();
+
+        // An inline style attribute would be blocked by the Web Content-Security-Policy.
+        Assert.All(emblems, svg => Assert.DoesNotContain("style=", svg, StringComparison.OrdinalIgnoreCase));
+        var paths = emblems.Select(svg => Regex.Matches(svg, "<path [^>]*/>").Select(match => match.Value).ToArray()).ToArray();
+        Assert.Equal(3, paths[0].Length);
+        Assert.All(paths, shape => Assert.Equal(paths[0], shape));
     }
 
     private static double Contrast(string css, string first, string second)

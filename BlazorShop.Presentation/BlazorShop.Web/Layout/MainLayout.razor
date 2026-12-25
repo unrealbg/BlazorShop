@@ -62,7 +62,7 @@
                                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="h-5 w-5"><path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5" /><path d="M9 17a3 3 0 0 0 6 0" /></svg>
                                 @if (NotificationService.UnreadCount > 0)
                                 {
-                                    <span class="absolute -right-2 -top-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white shadow">@(NotificationService.UnreadCount > 99 ? "99+" : NotificationService.UnreadCount)</span>
+                                    <span class="absolute -right-2 -top-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-neutral-900 shadow">@(NotificationService.UnreadCount > 99 ? "99+" : NotificationService.UnreadCount)</span>
                                 }
                                 <span class="sr-only">Notifications</span>
                             </a>
@@ -89,7 +89,7 @@
                             </details>
 
                             <a href="@ShopHref" class="inline-flex items-center rounded-md border border-white/20 px-4 py-2 font-semibold text-white hover:bg-white/10" title="Back to shop">Back to shop</a>
-                            <a href="/account/checkout" class="inline-flex items-center rounded-md bg-amber-500 px-4 py-2 font-semibold text-white hover:bg-amber-600">Checkout</a>
+                            <a href="/account/checkout" class="inline-flex items-center rounded-md bg-amber-500 px-4 py-2 font-semibold text-neutral-900 hover:bg-amber-400">Checkout</a>
                         </Actions>
                         <MobileActions>
                             <a href="@ShopHref" class="inline-flex items-center rounded-md border border-white/20 px-3 py-2 text-sm font-semibold text-white hover:bg-white/10" title="Back to shop">Shop</a>
@@ -101,7 +101,7 @@
                             <a href="/account/profile" class="rounded-md px-3 py-2 font-semibold text-neutral-100 hover:bg-white/10">Profile</a>
                             <a href="/account/settings" class="rounded-md px-3 py-2 font-semibold text-neutral-100 hover:bg-white/10">Settings</a>
                             <a href="@ShopHref" class="rounded-md px-3 py-2 font-semibold text-neutral-100 hover:bg-white/10">Back to shop</a>
-                            <a href="/account/checkout" class="rounded-md bg-amber-500 px-3 py-2 font-semibold text-white hover:bg-amber-600">Checkout</a>
+                            <a href="/account/checkout" class="rounded-md bg-amber-500 px-3 py-2 font-semibold text-neutral-900 hover:bg-amber-400">Checkout</a>
                             <a href="/authentication/logout" class="rounded-md px-3 py-2 font-semibold text-neutral-100 hover:bg-white/10">Sign out</a>
                         </MobilePanelActions>
                     </WorkspaceHeader>
@@ -116,7 +116,7 @@
                         <Actions>
                             <a href="@ShopHref" class="inline-flex items-center rounded-md border border-white/20 px-4 py-2 font-semibold text-white hover:bg-white/10" title="Storefront">Storefront</a>
                             <a href="/authentication/login/account" class="inline-flex items-center rounded-md border border-white/20 px-4 py-2 font-semibold text-white hover:bg-white/10">Sign in</a>
-                            <a href="/authentication/register" class="inline-flex items-center rounded-md bg-amber-500 px-4 py-2 font-semibold text-white hover:bg-amber-600">Create account</a>
+                            <a href="/authentication/register" class="inline-flex items-center rounded-md bg-amber-500 px-4 py-2 font-semibold text-neutral-900 hover:bg-amber-400">Create account</a>
                         </Actions>
                         <MobileActions>
                             <a href="@ShopHref" class="inline-flex items-center rounded-md border border-white/20 px-3 py-2 text-sm font-semibold text-white hover:bg-white/10" title="Storefront">Store</a>
@@ -124,7 +124,7 @@
                         <MobilePanelActions>
                             <a href="@ShopHref" class="rounded-md px-3 py-2 font-semibold text-neutral-100 hover:bg-white/10">Storefront</a>
                             <a href="/authentication/login/account" class="rounded-md px-3 py-2 font-semibold text-neutral-100 hover:bg-white/10">Sign in</a>
-                            <a href="/authentication/register" class="rounded-md bg-amber-500 px-3 py-2 font-semibold text-white hover:bg-amber-600">Create account</a>
+                            <a href="/authentication/register" class="rounded-md bg-amber-500 px-3 py-2 font-semibold text-neutral-900 hover:bg-amber-400">Create account</a>
                         </MobilePanelActions>
                     </WorkspaceHeader>
                 </NotAuthorized>

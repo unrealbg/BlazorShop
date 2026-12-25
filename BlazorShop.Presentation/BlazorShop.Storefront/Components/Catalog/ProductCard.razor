@@ -51,7 +51,13 @@
             <h2 class="bs-v2-product-title">@Product.Name</h2>
         }
 
-        <div class="bs-v2-product-price"><span class="bs-v2-product-price-label">@PriceLabel</span> <span class="obs-num">@StorefrontFormat.Price(Product.Price)</span></div>
+        <div class="bs-v2-product-price">
+            @if (Product.HasVariants)
+            {
+                <span class="bs-v2-product-price-label">From</span>
+            }
+            <span class="obs-num">@StorefrontFormat.Price(Product.Price)</span>
+        </div>
         <p class="bs-v2-product-description">@StorefrontFormat.Truncate(Product.Description, 110)</p>
         @if (Product.HasVariants)
         {
@@ -62,7 +68,7 @@
         @if (CanAddDirectly)
         {
             <button type="button"
-                    class="bs-v2-button bs-v2-button-primary"
+                    class="bs-v2-button bs-v2-button-brand"
                     data-storefront-add-to-cart
                     data-default-label="Add to Cart"
                     data-success-label="Added"
@@ -72,7 +78,7 @@
         }
         else if (!string.IsNullOrWhiteSpace(ProductPurchaseUrl))
         {
-            <a href="@ProductPurchaseUrl" class="bs-v2-button bs-v2-button-primary">Add to Cart</a>
+            <a href="@ProductPurchaseUrl" class="bs-v2-button bs-v2-button-brand">Add to Cart</a>
         }
 
         @if (!string.IsNullOrWhiteSpace(ProductUrl))
@@ -88,7 +94,6 @@
 
     private bool IsNewArrival => DateTime.UtcNow.Subtract(Product.CreatedOn).TotalDays <= 7;
     private bool CanAddDirectly => !Product.HasVariants;
-    private string PriceLabel => Product.HasVariants ? "From" : "Price";
     private string? ProductUrl => string.IsNullOrWhiteSpace(Product.Slug) ? null : StorefrontRoutes.Product(Product.Slug);
     private string? ProductPurchaseUrl => ProductUrl is null ? null : $"{ProductUrl}#purchase";
     private string UnitPriceValue => Product.Price.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);

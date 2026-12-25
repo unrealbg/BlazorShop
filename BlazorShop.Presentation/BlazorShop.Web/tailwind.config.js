@@ -27,7 +27,7 @@ module.exports = {
         "obs-elevated": "var(--obs-shadow-elevated)"
       },
       colors: {
-        // Obsidian Showcase tokens; values live in wwwroot/css/obsidian-tokens.css
+        // Bright Boutique tokens; values live in wwwroot/css/obsidian-tokens.css
         obs: {
           chrome: {
             DEFAULT: "var(--obs-chrome-bg)",
@@ -37,9 +37,16 @@ module.exports = {
             "border-strong": "var(--obs-chrome-border-strong)",
             ink: "var(--obs-chrome-ink)",
             muted: "var(--obs-chrome-muted)",
-            accent: "var(--obs-chrome-accent)",
-            success: "var(--obs-chrome-success)"
+            accent: "var(--obs-chrome-accent)"
           },
+          brand: {
+            DEFAULT: "var(--obs-brand)",
+            hover: "var(--obs-brand-hover)",
+            soft: "var(--obs-brand-soft)",
+            ink: "var(--obs-brand-ink)",
+            on: "var(--obs-on-brand)"
+          },
+          primary: { DEFAULT: "var(--obs-primary)", hover: "var(--obs-primary-hover)" },
           canvas: "var(--obs-canvas)",
           surface: { DEFAULT: "var(--obs-surface)", subtle: "var(--obs-surface-subtle)" },
           border: { DEFAULT: "var(--obs-border)", strong: "var(--obs-border-strong)" },
