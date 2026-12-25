@@ -21,6 +21,9 @@
 
         Task<ServiceResponse> ConfirmEmail(string email, string token);
 
+        /// <summary>The user's own profile, or null when the account no longer exists.</summary>
+        Task<UserProfile?> GetProfile(string userId);
+
         Task<ServiceResponse> UpdateProfile(string userId, UpdateProfile dto);
     }
 }

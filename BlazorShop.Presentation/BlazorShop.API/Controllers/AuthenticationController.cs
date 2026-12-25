@@ -204,6 +204,25 @@
         }
 
         /// <summary>
+        /// Get the signed-in user's own profile, including the default shipping address
+        /// </summary>
+        /// <returns> The profile </returns>
+        [HttpGet("profile")]
+        [Authorize(Roles = "User, Admin")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> GetProfile()
+        {
+            var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (string.IsNullOrEmpty(userId))
+            {
+                return this.Unauthorized();
+            }
+
+            var profile = await _authenticationService.GetProfile(userId);
+            return profile is null ? this.NotFound() : this.Ok(profile);
+        }
+
+        /// <summary>
         /// Update the profile of the user
         /// </summary>
         /// <param name="dto"></param>

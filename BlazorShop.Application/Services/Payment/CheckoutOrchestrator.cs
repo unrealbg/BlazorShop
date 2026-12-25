@@ -11,6 +11,8 @@ namespace BlazorShop.Application.Services.Payment
     using BlazorShop.Domain.Entities.Identity;
     using BlazorShop.Domain.Entities.Payment;
 
+    using FluentValidation;
+
     using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Options;
 
@@ -34,6 +36,7 @@ namespace BlazorShop.Application.Services.Payment
         private readonly CheckoutIdempotencyOptions _idempotencyOptions;
         private readonly CommerceOptions _commerceOptions;
         private readonly StripeOptions _stripeOptions;
+        private readonly IValidator<Checkout> _checkoutValidator;
         private readonly ILogger<CheckoutOrchestrator> _logger;
 
         public CheckoutOrchestrator(
@@ -52,6 +55,7 @@ namespace BlazorShop.Application.Services.Payment
             IOptions<CheckoutIdempotencyOptions> idempotencyOptions,
             IOptions<CommerceOptions> commerceOptions,
             IOptions<StripeOptions> stripeOptions,
+            IValidator<Checkout> checkoutValidator,
             ILogger<CheckoutOrchestrator> logger)
         {
             _productReadRepository = productReadRepository;
@@ -69,6 +73,7 @@ namespace BlazorShop.Application.Services.Payment
             _idempotencyOptions = idempotencyOptions.Value;
             _commerceOptions = commerceOptions.Value;
             _stripeOptions = stripeOptions.Value;
+            _checkoutValidator = checkoutValidator;
             _logger = logger;
         }
 
@@ -100,6 +105,12 @@ namespace BlazorShop.Application.Services.Payment
             if (limitError is not null)
             {
                 return BadRequest(limitError);
+            }
+
+            var validation = await _checkoutValidator.ValidateAsync(checkout, cancellationToken);
+            if (!validation.IsValid)
+            {
+                return BadRequest(string.Join(" ", validation.Errors.Select(error => error.ErrorMessage).Distinct()));
             }
 
             var customer = await _userManager.GetUserByIdAsync(userId);
@@ -135,6 +146,7 @@ namespace BlazorShop.Application.Services.Payment
             {
                 PaymentMethodId = checkout.PaymentMethodId,
                 Carts = canonicalization.Lines,
+                ShippingAddress = checkout.ShippingAddress!.Normalize(),
             };
             return await ExecuteOwnedCheckoutAsync(
                 normalizedCheckout,
@@ -203,7 +215,8 @@ namespace BlazorShop.Application.Services.Payment
                     claim.Record.OrderReference,
                     paymentKind.Value,
                     _commerceOptions.Currency,
-                    customer);
+                    customer,
+                    checkout.ShippingAddress);
             }
             catch (Exception exception) when (exception is OverflowException or ArgumentOutOfRangeException)
             {
@@ -1060,7 +1073,8 @@ namespace BlazorShop.Application.Services.Payment
             string orderReference,
             CheckoutPaymentKind paymentKind,
             string currency,
-            AppUser customer)
+            AppUser customer,
+            ShippingAddressDto? shippingAddress)
         {
             var normalizedCurrency = CurrencyMoney.NormalizeCurrency(currency);
             var orderLines = lines.Select(line =>
@@ -1083,7 +1097,7 @@ namespace BlazorShop.Application.Services.Payment
             }).ToList();
             var totalAmount = orderLines.Aggregate(0m, (total, line) => checked(total + line.LineTotal));
             _ = CurrencyMoney.ToMinorUnits(totalAmount, normalizedCurrency);
-            return new Order
+            var order = new Order
             {
                 Id = orderId,
                 UserId = userId,
@@ -1112,6 +1126,8 @@ namespace BlazorShop.Application.Services.Payment
                 CustomerEmailSnapshot = customer.Email,
                 Lines = orderLines,
             };
+            OrderShippingAddress.Apply(order, shippingAddress);
+            return order;
         }
 
         private string? ValidateCheckoutLimits(IReadOnlyList<CartLineRequest> lines)

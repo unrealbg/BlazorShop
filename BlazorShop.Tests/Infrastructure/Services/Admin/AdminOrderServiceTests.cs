@@ -198,6 +198,22 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
             AssertSnapshot(resultAfterRemoval, variant.Id);
         }
 
+        [Fact]
+        public async Task GetByIdAsync_ReturnsTheShippingAddressSnapshot_AndNullForLegacyOrders()
+        {
+            await using var context = CreateContext();
+            var address = BlazorShop.Testing.TestShippingAddress.Create();
+            var current = new Order { Id = Guid.NewGuid(), Reference = "CURRENT", UserId = "user-1" };
+            BlazorShop.Application.Services.Payment.OrderShippingAddress.Apply(current, address);
+            var legacy = new Order { Id = Guid.NewGuid(), Reference = "LEGACY", UserId = "user-1" };
+            context.AddRange(current, legacy);
+            await context.SaveChangesAsync();
+            var service = CreateService(context);
+
+            Assert.Equal(address, (await service.GetByIdAsync(current.Id)).Payload!.ShippingAddressDetails);
+            Assert.Null((await service.GetByIdAsync(legacy.Id)).Payload!.ShippingAddressDetails);
+        }
+
         private static void AssertSnapshot(ServiceResponse<GetOrder> result, Guid variantId)
         {
             Assert.True(result.Success);

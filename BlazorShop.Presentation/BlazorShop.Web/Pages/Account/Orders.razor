@@ -94,6 +94,11 @@
                     <div class="font-semibold">Total: <span class="obs-num">@SelectedOrder.Currency @SelectedOrder.TotalAmount.ToString("F2")</span></div>
                 </div>
 
+                <section class="v2-box mt-6 text-sm" aria-labelledby="order-shipping-heading">
+                    <div id="order-shipping-heading" class="v2-label">Shipping address</div>
+                    <ShippingAddressView Address="SelectedOrder.ShippingAddressDetails" />
+                </section>
+
                 <div class="mt-6 text-sm text-slate-600">
                     @if (SafeHref.ForExternalUrl(SelectedOrder.TrackingUrl) is { } selectedTrackingHref)
                     {
@@ -133,6 +138,7 @@
                                 <span class="@StatusTone.For(order.FulfillmentStatus)">Fulfillment: @order.FulfillmentStatus</span>
                             </div>
                             <p class="mt-2 text-sm leading-6 text-slate-600">Placed @order.CreatedOn.ToLocalTime().ToString("yyyy-MM-dd HH:mm")</p>
+                            <ShippingAddressView Address="order.ShippingAddressDetails" Compact="true" />
                         </div>
 
                         <div class="text-sm text-slate-600 lg:text-right">

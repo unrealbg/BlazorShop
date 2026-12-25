@@ -48,6 +48,7 @@
             public const string ChangePassword = "authentication/change-password";
             public const string RequiredPasswordChange = "authentication/required-password-change";
             public const string ConfirmEmail = "authentication/confirm-email";
+            public const string Profile = "authentication/profile";
             public const string UpdateProfile = "authentication/update-profile";
             public const string RequestEmailChange = "authentication/change-email/request";
             public const string ConfirmEmailChange = "authentication/change-email/confirm";

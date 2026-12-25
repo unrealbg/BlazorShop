@@ -21,6 +21,8 @@
 
         Task<ServiceResponse> ConfirmEmail(string userId, string token);
 
+        Task<QueryResult<UserProfileModel>> GetProfile();
+
         Task<ServiceResponse> UpdateProfile(UpdateProfileModel model);
 
         /// <summary>Asks for a confirmation link to be sent to a new sign-in email (signed in).</summary>

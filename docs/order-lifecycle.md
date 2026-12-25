@@ -29,7 +29,7 @@ Unpaid Stripe and bank-transfer orders are not eligible for fulfillment. Confirm
 
 New orders store the authenticated customer's name and email, currency, line snapshots, and `SubtotalAmount`, `DiscountAmount`, `ShippingAmount`, `TaxAmount`, and `TotalAmount`. Current pricing has no discount, shipping, or tax engine, so those three components are zero and subtotal equals total. Their introduction does not change payable-total or minor-unit calculations.
 
-The checkout contract currently has no trustworthy address source. `ShippingAddressSnapshot` and `BillingAddressSnapshot` therefore remain null rather than inventing an address. Legacy orders also keep null customer snapshots; customer/admin history must display that absence and must not substitute the customer's current profile as historical truth.
+Every new checkout requires a delivery address. The trimmed values are stored on the order in the `Shipping*` columns (`ShippingRecipientName` to `ShippingNotes`) in the same transaction, and they are part of the checkout idempotency fingerprint: a changed address under the same key is a conflict. The customer's optional default address in the profile only prefills the form. Orders placed before `AddShippingAddress` have null columns and are shown as "No shipping address recorded". Nothing writes the older text columns `ShippingAddressSnapshot` and `BillingAddressSnapshot`; both remain null. Legacy orders also keep null customer snapshots; customer/admin history must display that absence and must not substitute the customer's current profile as historical truth.
 
 ## Legacy migration mapping
 

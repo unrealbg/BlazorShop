@@ -93,7 +93,7 @@ namespace BlazorShop.Web.Shared.Services
                 quantities[key] = checked(quantity + line.Quantity);
             }
 
-            var canonical = new StringBuilder("checkout-v1\n")
+            var canonical = new StringBuilder("checkout-v2\n")
                 .Append("payment:")
                 .Append(checkout.PaymentMethodId.ToString("N"))
                 .Append('\n');
@@ -111,6 +111,8 @@ namespace BlazorShop.Web.Shared.Services
                     .Append(line.Quantity.ToString(CultureInfo.InvariantCulture))
                     .Append('\n');
             }
+
+            ShippingAddressDto.AppendIntent(canonical, checkout.ShippingAddress);
 
             return Convert.ToHexStringLower(
                 SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())));

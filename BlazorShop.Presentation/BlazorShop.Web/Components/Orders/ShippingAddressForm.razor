@@ -1,0 +1,110 @@
+<section class="v2-checkout-panel" aria-labelledby="shipping-heading" data-testid="shipping-address">
+    <h2 id="shipping-heading">Shipping Address</h2>
+    <p class="v2-muted v2-small">Used for this order only. Save a default address in <a class="v2-inline-link" href="/account/profile">your profile</a>.</p>
+    @if (_showInvalidNotice)
+    {
+        <div role="alert" class="v2-checkout-notice v2-checkout-error" data-testid="shipping-address-error">Check the highlighted shipping address fields.</div>
+    }
+    <EditForm id="@FormId" EditContext="_editContext" OnSubmit="SubmitAsync" class="v2-address-form">
+        <DataAnnotationsValidator />
+        <div>
+            <label for="ship-name">Recipient name</label>
+            <InputText @ref="_name" id="ship-name" data-testid="ship-name" autocomplete="shipping name" aria-required="true" aria-describedby="ship-name-error" @bind-Value="Address.RecipientName" />
+            <div id="ship-name-error"><ValidationMessage For="() => Address.RecipientName" /></div>
+        </div>
+        <div>
+            <label for="ship-phone">Phone</label>
+            <InputText @ref="_phone" id="ship-phone" data-testid="ship-phone" type="tel" autocomplete="shipping tel" aria-required="true" aria-describedby="ship-phone-error" @bind-Value="Address.Phone" />
+            <div id="ship-phone-error"><ValidationMessage For="() => Address.Phone" /></div>
+        </div>
+        <div class="v2-address-full">
+            <label for="ship-line1">Address line 1</label>
+            <InputText @ref="_line1" id="ship-line1" data-testid="ship-line1" autocomplete="shipping address-line1" aria-required="true" aria-describedby="ship-line1-error" @bind-Value="Address.AddressLine1" />
+            <div id="ship-line1-error"><ValidationMessage For="() => Address.AddressLine1" /></div>
+        </div>
+        <div class="v2-address-full">
+            <label for="ship-line2">Address line 2 (optional)</label>
+            <InputText @ref="_line2" id="ship-line2" data-testid="ship-line2" autocomplete="shipping address-line2" aria-describedby="ship-line2-error" @bind-Value="Address.AddressLine2" />
+            <div id="ship-line2-error"><ValidationMessage For="() => Address.AddressLine2" /></div>
+        </div>
+        <div>
+            <label for="ship-city">City</label>
+            <InputText @ref="_city" id="ship-city" data-testid="ship-city" autocomplete="shipping address-level2" aria-required="true" aria-describedby="ship-city-error" @bind-Value="Address.City" />
+            <div id="ship-city-error"><ValidationMessage For="() => Address.City" /></div>
+        </div>
+        <div>
+            <label for="ship-postal">Postal code</label>
+            <InputText @ref="_postal" id="ship-postal" data-testid="ship-postal" autocomplete="shipping postal-code" aria-required="true" aria-describedby="ship-postal-error" @bind-Value="Address.PostalCode" />
+            <div id="ship-postal-error"><ValidationMessage For="() => Address.PostalCode" /></div>
+        </div>
+        <div class="v2-address-full">
+            <label for="ship-country">Country</label>
+            <InputText @ref="_country" id="ship-country" data-testid="ship-country" autocomplete="shipping country-name" aria-required="true" aria-describedby="ship-country-error" @bind-Value="Address.Country" />
+            <div id="ship-country-error"><ValidationMessage For="() => Address.Country" /></div>
+        </div>
+        <div class="v2-address-full">
+            <label for="ship-notes">Delivery notes (optional)</label>
+            <InputTextArea @ref="_notes" id="ship-notes" data-testid="ship-notes" rows="3" aria-describedby="ship-notes-error" @bind-Value="Address.Notes" />
+            <div id="ship-notes-error"><ValidationMessage For="() => Address.Notes" /></div>
+        </div>
+    </EditForm>
+</section>
+
+@code {
+    /// <summary>The checkout button sits outside the form and submits it through this id.</summary>
+    public const string FormId = "shipping-address-form";
+
+    private EditContext _editContext = default!;
+    private bool _showInvalidNotice;
+    private InputText? _name, _phone, _line1, _line2, _city, _postal, _country;
+    private InputTextArea? _notes;
+
+    [Parameter, EditorRequired]
+    public ShippingAddressModel Address { get; set; } = default!;
+
+    [Parameter]
+    public EventCallback OnValidSubmit { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (_editContext?.Model != Address)
+        {
+            _editContext = new EditContext(Address);
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        // Feedback of the previous attempt goes away first, so a repeated failure is announced again.
+        _showInvalidNotice = false;
+        if (_editContext.Validate())
+        {
+            await OnValidSubmit.InvokeAsync();
+            return;
+        }
+
+        await InvokeAsync(StateHasChanged);
+        await Task.Yield();
+        _showInvalidNotice = true;
+        if (FirstInvalidElement() is { } element)
+        {
+            await element.FocusAsync();
+        }
+    }
+
+    private ElementReference? FirstInvalidElement()
+    {
+        (string Field, ElementReference? Element)[] fields =
+        [
+            (nameof(Address.RecipientName), _name?.Element),
+            (nameof(Address.Phone), _phone?.Element),
+            (nameof(Address.AddressLine1), _line1?.Element),
+            (nameof(Address.AddressLine2), _line2?.Element),
+            (nameof(Address.City), _city?.Element),
+            (nameof(Address.PostalCode), _postal?.Element),
+            (nameof(Address.Country), _country?.Element),
+            (nameof(Address.Notes), _notes?.Element),
+        ];
+        return fields.FirstOrDefault(field => _editContext.GetValidationMessages(_editContext.Field(field.Field)).Any()).Element;
+    }
+}

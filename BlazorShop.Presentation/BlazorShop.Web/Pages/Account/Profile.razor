@@ -38,6 +38,19 @@
                 <h2 class="mt-2 text-2xl font-bold text-slate-950">Update your profile</h2>
             </div>
 
+            @if (_isLoadingProfile)
+            {
+                <p class="mt-6 text-sm text-slate-600" role="status">Loading your profile...</p>
+            }
+            else if (!string.IsNullOrWhiteSpace(_loadError))
+            {
+                <div class="v2-notice v2-notice-error" role="alert">
+                    <p>@_loadError</p>
+                    <button type="button" class="bs-button bs-button-secondary mt-4" @onclick="LoadProfileAsync">Retry</button>
+                </div>
+            }
+            else
+            {
             <EditForm Model="_updateProfile" OnValidSubmit="UpdateProfileAsync" class="mt-6 space-y-4">
                 <DataAnnotationsValidator />
                 @if (!string.IsNullOrWhiteSpace(_errorMessage))
@@ -58,11 +71,43 @@
                     <label for="profile-phone">Phone (optional)</label>
                     <InputText id="profile-phone" type="tel" autocomplete="tel" @bind-Value="_updateProfile.PhoneNumber" />
                 </div>
+                <fieldset class="v2-address-fieldset" data-testid="profile-default-address">
+                    <legend>Default Shipping Address</legend>
+                    <p class="v2-muted v2-small">Optional. We fill it in for you at checkout, where you can still change it. Past orders keep the address they were placed with.</p>
+                    <div class="v2-address-form">
+                        <div class="v2-address-full">
+                            <label for="profile-line1">Address line 1</label>
+                            <InputText id="profile-line1" data-testid="profile-line1" autocomplete="address-line1" aria-describedby="profile-line1-error" @bind-Value="_updateProfile.ShippingAddressLine1" />
+                            <div id="profile-line1-error"><ValidationMessage For="@(() => _updateProfile.ShippingAddressLine1)" /></div>
+                        </div>
+                        <div class="v2-address-full">
+                            <label for="profile-line2">Address line 2 (optional)</label>
+                            <InputText id="profile-line2" data-testid="profile-line2" autocomplete="address-line2" aria-describedby="profile-line2-error" @bind-Value="_updateProfile.ShippingAddressLine2" />
+                            <div id="profile-line2-error"><ValidationMessage For="@(() => _updateProfile.ShippingAddressLine2)" /></div>
+                        </div>
+                        <div>
+                            <label for="profile-city">City</label>
+                            <InputText id="profile-city" data-testid="profile-city" autocomplete="address-level2" aria-describedby="profile-city-error" @bind-Value="_updateProfile.ShippingCity" />
+                            <div id="profile-city-error"><ValidationMessage For="@(() => _updateProfile.ShippingCity)" /></div>
+                        </div>
+                        <div>
+                            <label for="profile-postal">Postal code</label>
+                            <InputText id="profile-postal" data-testid="profile-postal" autocomplete="postal-code" aria-describedby="profile-postal-error" @bind-Value="_updateProfile.ShippingPostalCode" />
+                            <div id="profile-postal-error"><ValidationMessage For="@(() => _updateProfile.ShippingPostalCode)" /></div>
+                        </div>
+                        <div class="v2-address-full">
+                            <label for="profile-country">Country</label>
+                            <InputText id="profile-country" data-testid="profile-country" autocomplete="country-name" aria-describedby="profile-country-error" @bind-Value="_updateProfile.ShippingCountry" />
+                            <div id="profile-country-error"><ValidationMessage For="@(() => _updateProfile.ShippingCountry)" /></div>
+                        </div>
+                    </div>
+                </fieldset>
                 <div class="bs-action-row">
                     <button type="submit" class="bs-button bs-button-primary disabled:opacity-60 disabled:cursor-not-allowed" disabled="@IsSaving">@(IsSaving ? "Saving changes..." : "Save changes")</button>
                     <a href="/account/settings" class="bs-button bs-button-secondary">Open settings</a>
                 </div>
             </EditForm>
+            }
         </section>
     </div>
 </section>
@@ -73,6 +118,8 @@
     private string _userEmail = string.Empty;
     private string _userName = string.Empty;
     private string? _errorMessage;
+    private string? _loadError;
+    private bool _isLoadingProfile = true;
 
     private bool IsSaving => _saveProfileGate.IsRunning;
 
@@ -93,12 +140,32 @@
         if (fullNameClaim is not null)
         {
             _userName = fullNameClaim.Value;
-            _updateProfile.FullName = fullNameClaim.Value;
         }
         else
         {
             _userName = _userEmail;
         }
+
+        await LoadProfileAsync();
+    }
+
+    // The form is offered only with the saved values in it: saving replaces the phone and the address.
+    private async Task LoadProfileAsync()
+    {
+        _isLoadingProfile = true;
+        _loadError = null;
+
+        var result = await AuthenticationService.GetProfile();
+        if (QueryFailureNotifier.TryNotifyFailure(result, "Profile", showToast: false) || result.Data is null)
+        {
+            _loadError = FeedbackMessageResolver.ResolveQueryFailure(result, "We couldn't load your profile right now. Please try again.");
+        }
+        else
+        {
+            _updateProfile = UpdateProfileModel.From(result.Data);
+        }
+
+        _isLoadingProfile = false;
     }
 
     private async Task UpdateProfileAsync()

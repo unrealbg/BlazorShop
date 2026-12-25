@@ -1,5 +1,7 @@
 namespace BlazorShop.Application.DTOs.Payment
 {
+    using BlazorShop.Domain.Contracts.Payment;
+
     public class GetOrder
     {
         public Guid Id { get; set; }
@@ -44,7 +46,11 @@ namespace BlazorShop.Application.DTOs.Payment
 
         public string? CustomerEmail { get; set; }
 
+        /// <summary>Unstructured legacy snapshot column. Nothing writes it; see <see cref="ShippingAddressDetails"/>.</summary>
         public string? ShippingAddress { get; set; }
+
+        /// <summary>The address captured at checkout; null for orders placed before checkout collected one.</summary>
+        public ShippingAddressDto? ShippingAddressDetails { get; set; }
 
         public string? BillingAddress { get; set; }
 

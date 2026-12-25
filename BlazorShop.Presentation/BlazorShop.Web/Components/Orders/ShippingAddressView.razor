@@ -1,0 +1,47 @@
+@using BlazorShop.Domain.Contracts.Payment
+
+@* Customer-entered text: always rendered as encoded text, never as markup. *@
+<div class="v2-address" data-testid="order-shipping-address">
+    @if (Address is null)
+    {
+        <p class="v2-muted">No shipping address recorded</p>
+    }
+    else if (Compact)
+    {
+        <p><span class="v2-address-label">Ships to:</span> @string.Join(", ", new[] { Address.RecipientName, Address.AddressLine1, Address.City, Address.Country }.Where(HasText))</p>
+    }
+    else
+    {
+        <address>
+            @foreach (var line in Lines(Address))
+            {
+                <div>@line</div>
+            }
+        </address>
+        @if (HasText(Address.Notes))
+        {
+            <p class="v2-address-notes"><span class="v2-address-label">Delivery notes:</span> @Address.Notes</p>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public ShippingAddressDto? Address { get; set; }
+
+    /// <summary>One line for order lists instead of the full address.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
+
+    private static bool HasText(string? value) => !string.IsNullOrWhiteSpace(value);
+
+    private static IEnumerable<string> Lines(ShippingAddressDto address) => new[]
+    {
+        address.RecipientName,
+        address.AddressLine1,
+        address.AddressLine2,
+        $"{address.PostalCode} {address.City}",
+        address.Country,
+        address.Phone,
+    }.Where(HasText).Select(line => line!.Trim());
+}

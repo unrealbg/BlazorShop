@@ -16,6 +16,8 @@
 
     public partial class Cart
     {
+        private static readonly TimeSpan ProfilePrefillTimeout = TimeSpan.FromSeconds(5);
+
         private List<ProcessCart> _myCarts = [];
         private IReadOnlyList<CheckoutCartLine> _cartLines = [];
         private IEnumerable<GetProduct> _products = [];
@@ -30,6 +32,7 @@
         private string? _busyCartLineKey;
         private Guid? _processingMethodId = null;
         private bool _showPaymentDialog;
+        private readonly ShippingAddressModel _shippingAddress = new();
 
         private bool _showBtDialog;
         private BankTransferInfo _btInfo = new();
@@ -40,7 +43,23 @@
 
         protected override async Task OnInitializedAsync()
         {
-            await LoadCartAsync();
+            await Task.WhenAll(PrefillShippingAddressAsync(), LoadCartAsync());
+        }
+
+        // Only a convenience: when the profile is slow or unavailable the customer types the address.
+        private async Task PrefillShippingAddressAsync()
+        {
+            try
+            {
+                var profile = await this.AuthenticationService.GetProfile().WaitAsync(ProfilePrefillTimeout);
+                if (profile is { Success: true, Data: not null })
+                {
+                    _shippingAddress.PrefillFrom(profile.Data);
+                }
+            }
+            catch
+            {
+            }
         }
 
         private async Task LoadCartAsync()
@@ -270,6 +289,7 @@
                     Carts = _myCarts
                         .Select(item => new CartLineRequest(item.ProductId, item.VariantId, item.Quantity))
                         .ToArray(),
+                    ShippingAddress = _shippingAddress.ToDto(),
                 };
                 var result = await this.CartService.Checkout(checkout);
 

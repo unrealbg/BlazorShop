@@ -198,7 +198,10 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Status = InventoryReservationStatus.Consumed,
                 ConsumedOn = consumedOn,
             });
+            // The current EF model maps columns that this historical schema does not have yet.
+            await BlazorShop.Testing.LaterShippingAddressColumns.AddAsync(context);
             await context.SaveChangesAsync();
+            await BlazorShop.Testing.LaterShippingAddressColumns.RemoveAsync(context);
 
             await context.Database.MigrateAsync();
             context.ChangeTracker.Clear();

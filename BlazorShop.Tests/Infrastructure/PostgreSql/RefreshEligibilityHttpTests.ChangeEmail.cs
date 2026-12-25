@@ -10,6 +10,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Authentication;
     using BlazorShop.Domain.Contracts;
+    using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
 
     using Microsoft.AspNetCore.Identity;
@@ -53,6 +54,41 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             Assert.Equal(user.Email, stored.Email);
             Assert.Equal(user.Email, stored.UserName);
             Assert.Empty(mail.Messages);
+        }
+
+        [Fact]
+        public async Task Profile_ReturnsOnlyTheCallersSavedAddress_AndAnOlderClientCannotEraseIt()
+        {
+            await using var host = await CreateEmailChangeHostAsync(new RecordingEmailService());
+            var user = await host.CreateUserAsync("User");
+            var session = await host.LoginAsync(user);
+            var other = await host.LoginAsync(await host.CreateUserAsync("User"));
+            var address = new DefaultShippingAddress { AddressLine1 = "10 Test Street", City = "Sofia", PostalCode = "1000", Country = "Bulgaria" };
+
+            using var saved = await host.SendAsync(HttpMethod.Post, "/api/authentication/update-profile", session,
+                new UpdateProfile { FullName = "Address Customer", PhoneNumber = "+359888111222", DefaultShippingAddress = address with { City = " Sofia " } });
+            using var olderClient = await host.SendAsync(HttpMethod.Post, "/api/authentication/update-profile", session,
+                new { fullName = "Address Customer", phoneNumber = "+359888111222" });
+            using var tooLong = await host.SendAsync(HttpMethod.Post, "/api/authentication/update-profile", session,
+                new UpdateProfile { FullName = "Address Customer", DefaultShippingAddress = address with { PostalCode = new string('1', 33) } });
+
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, olderClient.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+            using var own = await host.SendAsync(HttpMethod.Get, "/api/authentication/profile", session);
+            Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+            Assert.True(own.Headers.CacheControl!.NoStore);
+            var profile = (await own.Content.ReadFromJsonAsync<UserProfile>())!;
+            Assert.Equal((user.Email, "+359888111222", address), (profile.Email, profile.PhoneNumber, profile.DefaultShippingAddress));
+            using var others = await host.SendAsync(HttpMethod.Get, "/api/authentication/profile", other);
+            Assert.Equal(new DefaultShippingAddress(), (await others.Content.ReadFromJsonAsync<UserProfile>())!.DefaultShippingAddress);
+            using var anonymous = await host.SendRawAsync(new HttpRequestMessage(HttpMethod.Get, "/api/authentication/profile"));
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+            using var cleared = await host.SendAsync(HttpMethod.Post, "/api/authentication/update-profile", session,
+                new UpdateProfile { FullName = "Address Customer", DefaultShippingAddress = new DefaultShippingAddress { City = " " } });
+            Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+            Assert.Null((await ReadUserAsync(user.Id)).ShippingCity);
         }
 
         [Fact]
