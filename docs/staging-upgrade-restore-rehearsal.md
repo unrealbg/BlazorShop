@@ -4,14 +4,14 @@ This repository contains an isolated GitHub-hosted rehearsal for upgrading a rep
 
 ## Scenarios and R09 status
 
-**R09 remains PARTIALLY VERIFIED. [Gate 1 and Gate 2](r09-production-recovery-qualification.md#remaining-gates) have passed. RELEASE / DEPLOYMENT remains NO-GO, pending the [production config parity preflight, a separate owner cutover approval and a fresh checkpoint in the cutover window](r09-production-recovery-qualification.md#still-required-before-a-deployment).**
+**The R09 production cutover to `8253a5a` was completed on 2026-12-23, without a rollback. See the [cutover record](r09-production-recovery-qualification.md#production-cutover-2026-12-23) for the result, the checks after it and the open hardening items.** The cutover was a separate, owner-approved operation. This rehearsal did not perform it.
 
 | Scenario | Status | Evidence |
 |---|---|---|
 | **Historical upgrade/restore** (`historical` profile `df8a5e1` → `527ee48`) | **PASS** | Hosted run [42103476333](https://github.com/unrealbg/BlazorShop/actions/runs/42103476333) on PR #147 head `80f63b3`: 72/72 assertions, browser test 1/1, database, schema, uploads and Data Protection restore verified. |
 | **Reconstructed candidate** (`candidate-f40b870` profile `f40b870` → `527ee48`) | **PASS** | [Hosted run 42467399535](https://github.com/unrealbg/BlazorShop/actions/runs/42467399535) recorded 148 assertions and 2 Playwright tests in each profile, and 139 PostgreSQL 16 regressions on that earlier target. |
 | **Confirmed production baseline, synthetic data** (`candidate-f40b870` profile `f40b870` → `f139297`) | **PASS** | [Hosted run 51290159376](https://github.com/unrealbg/BlazorShop/actions/runs/51290159376) on PR #156: 202 assertions and 2 Playwright tests in each profile, and 230 PostgreSQL 16 regressions. PR #156 was merged as `32d3cc8` with an identical tree. |
-| **Production-data upgrade/restore** (a real production backup → `8253a5a`) | **PASS** | [Gate 2](r09-production-recovery-qualification.md#remaining-gates), accepted by the owner on 2026-12-23: 69/69 assertions, migrations 5/5 → 15/15 → 5/5, and rollback on the verified archived production images. It ran in an isolated local Docker network, not in this hosted workflow, so there is no public run to link. |
+| **Production-data upgrade/restore** (a real production backup → `8253a5a`) | **PASS** | [Gate 2](r09-production-recovery-qualification.md#pre-cutover-gates), accepted by the owner on 2026-12-23: 69/69 assertions, migrations 5/5 → 15/15 → 5/5, and rollback on the verified archived production images. It ran in an isolated local Docker network, not in this hosted workflow, so there is no public run to link. |
 
 PR #147 was merged as `f9025f7` with a tree identical to the verified head `80f63b3`. In its post-merge `ci` run [42106323751](https://github.com/unrealbg/BlazorShop/actions/runs/42106323751), attempt 1 was cancelled when `browser-e2e` hit its 45-minute limit. That happened during the Ubuntu dependency installation for Firefox and WebKit (`playwright install --with-deps`), whose apt downloads from the runner's Ubuntu mirror stalled. Both Chromium runs had already passed 40/40. The owner approved a single rerun of that job only: attempt 2 passed with Chromium 40/40 twice and Firefox/WebKit 11/11 twice, and the install step took 26 seconds. `build-test`, `postgres16-archive` and Code Analysis were not rerun.
 
@@ -49,14 +49,14 @@ A baseline profile is a reviewed file in `rehearsal/baselines/` with `BASELINE_S
 
 `f40b870` and `91f6fa2` share the same Git tree. The diff from `94fa210` to `f40b870` changes only Storefront and Web presentation files and the README. The API Dockerfile, `.dockerignore`, and all API Dockerfile COPY directories (API, Infrastructure, Application, Domain, ServiceDefaults) are identical. There is one reconstructed application scenario for those API/UI inputs. This identifies equivalent tracked API build inputs at the two commits. It leaves the actual production build context and binary provenance open.
 
-On 2026-12-23 the owner confirmed `f40b870` as the production baseline from read-only evidence. The `candidate-f40b870` profile therefore covers the deployed schema and application version, and no separate `vps.env` profile is needed. The profile name is unchanged.
+On 2026-12-23 the owner confirmed `f40b870` as the production baseline from read-only evidence. The `candidate-f40b870` profile therefore covers the schema and application version that production ran before the cutover, and no separate `vps.env` profile is needed. The profile name is unchanged.
 
 Two limits remain:
 
-- **The API image is not a build of `f40b870`.** The running API image predates both `94fa210` and `f40b870` and is consistent with `5c4f55d`. The difference is two lines of API code, with no migration or schema change: see the [API image caveat](r09-vps-version-evidence.md#api-image-caveat). The rehearsal rebuilds its baseline images from source, so it does not exercise the exact production API image. Gate 2 did, from the verified archive.
-- **The data is synthetic.** The hosted rehearsal does not qualify the production data, RPO or RTO. For those, see the [Gate 2 result](r09-production-recovery-qualification.md#remaining-gates).
+- **The API image is not a build of `f40b870`.** The pre-cutover API image predates both `94fa210` and `f40b870` and is consistent with `5c4f55d`. The difference is two lines of API code, with no migration or schema change: see the [API image caveat](r09-vps-version-evidence.md#api-image-caveat). The rehearsal rebuilds its baseline images from source, so it does not exercise that exact image. Gate 2 did, from the verified archive.
+- **The data is synthetic.** The hosted rehearsal does not qualify the production data, RPO or RTO. For those, see the [Gate 2 result](r09-production-recovery-qualification.md#pre-cutover-gates).
 
-If the deployment changes, repeat the [evidence procedure](r09-vps-version-evidence.md). Do not add a guessed baseline.
+If a deployed version is unknown again, repeat the [evidence procedure](r09-vps-version-evidence.md). Do not add a guessed baseline.
 
 ## Isolation and data provenance
 
