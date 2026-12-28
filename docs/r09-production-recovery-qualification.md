@@ -1,6 +1,6 @@
 # R09 production recovery qualification
 
-The R09 production cutover is **COMPLETE**. Production moved from the baseline below to `8253a5ae0e050fe062e58d38ccde4f24c4b1b711` on 2026-12-23: see [Production cutover](#production-cutover-2026-12-23). The owner had accepted both gates below as **PASS** before it. Any later deployment, rollback or infrastructure change needs its own owner approval. The hosted rehearsal uses synthetic data, localhost edge traffic and reconstructed baseline images. Gate 2 used a real production backup and the archived production images.
+The R09 production cutover is **COMPLETE**. Production moved from the baseline below to `8253a5ae0e050fe062e58d38ccde4f24c4b1b711` on 2026-12-23: see [Production cutover](#production-cutover-2026-12-23). Later releases have since replaced that version: see [Current production state](#current-production-state-2026-12-28). The owner had accepted both gates below as **PASS** before it. Any later deployment, rollback or infrastructure change needs its own owner approval. The hosted rehearsal uses synthetic data, localhost edge traffic and reconstructed baseline images. Gate 2 used a real production backup and the archived production images.
 
 The production baseline before the cutover is confirmed as `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`), with a caveat for the API image: see [Confirmed production baseline](r09-vps-version-evidence.md#confirmed-production-baseline-2026-12-23).
 
@@ -34,29 +34,29 @@ The three conditions that were still open after Gate 2 were met first: a read-on
 | Migrations | 5/5 → 15/15 |
 | Rollback | not needed |
 
-Read-only checks followed the cutover:
-
-| Signal | +15 minutes | +1 hour |
-|---|---|---|
-| Result | **PASS** | **PASS** |
-| Container restarts | 0 | 0 |
-| `5xx` responses and API errors | 0 | 0 |
-| SMTP sends | 0 | 0 |
-| `429` responses | 0 | 0 |
-| `postgres` container | not recreated | not recreated |
+Read-only checks at +15 minutes and +1 hour both **PASSED**: no container restarts, `5xx` responses, API errors, SMTP sends or `429` responses, and the `postgres` container was not recreated.
 
 Traffic was low, so these checks show stability, not behavior under load.
 
 The fresh cutover checkpoint and the baseline rollback tags are retained for at least 14 days, through 2027-01-06. Restoring that checkpoint loses every write made after the cutover, so a rollback needs a separate owner decision.
 
+## Current production state (2026-12-28)
+
+The cutover above is a historical milestone. As of 2026-12-28 production runs `426a5e8` with 17 migrations, head `20261228111323_AddShippingSettings`. Changes released since the cutover include:
+
+- a shipping address in the profile, checkout and orders (#166), and a configurable shipping fee (#167), with one migration each;
+- explicit mappers in place of AutoMapper (#168);
+- `AdminNote` is no longer returned to customers, and the API limits anonymous server-rendered Storefront reads per visitor instead of in one shared bucket (#170).
+
+The R09 gates and the cutover checks above do not cover these later releases.
+
 ### Open post-R09 hardening
 
-These items were not part of the cutover, and all of them are still open:
+These items were not part of the cutover:
 
-- a least-privilege PostgreSQL role for the application;
-- updates for the packages with fixable Medium findings in Trivy;
-- alignment of the upload-size limits, which differ between the UI, the Web proxy and the API;
-- the shared Storefront bucket: its anonymous API calls share one limit of 60 requests per minute.
+- **Open:** a least-privilege PostgreSQL role for the application.
+- **Open, not reverified since the cutover:** updates for the packages with fixable Medium findings in Trivy.
+- **Open, not reverified since the cutover:** alignment of the upload-size limits, which differ between the UI, the Web proxy and the API.
 
 ## Rollback image requirement
 
@@ -82,12 +82,12 @@ Obtain separate written approval for the exact host, services, role, command lis
 
 1. Identify the exact Compose project and containers through the approved service inventory. Read each container's image ID using a narrow formatted inspect. Read only image IDs, creation timestamps, platform, RepoDigests and the OCI source/revision labels from image metadata. Record each digest type. Verify mount names and destinations without reading contents or dumping the container environment.
 2. Compare the IDs and migration catalog to prior evidence. Look up an existing protected original image export or immutable registry reference, verified backup manifest and provenance. Record archive hash, source-to-image evidence, retention and recovery access. If an original image must be exported, stop and request separate authorization for the export and its protected destination.
-3. With an approved read-only database role, run [the aggregate SQL](../rehearsal/recovery-preflight.sql) against the identified database and schema. Retain output in the restricted evidence store. Share only approval status or non-sensitive aggregate conclusions. The expected history is the five migration IDs of the confirmed baseline before the cutover, and the fifteen of `8253a5a` after it. Do not run the script as a substitute for identifying the database.
+3. With an approved read-only database role, run [the aggregate SQL](../rehearsal/recovery-preflight.sql) against the identified database and schema. Retain output in the restricted evidence store. Share only approval status or non-sensitive aggregate conclusions. The expected history is the five migration IDs of the confirmed baseline before the cutover, the fifteen of `8253a5a` right after it, and the seventeen of `426a5e8` as of 2026-12-28. Do not run the script as a substitute for identifying the database.
 4. Collect existence and access attestations for the protected deployment inputs, database, uploads, key ring and rollback images. Keep connection strings, rendered Compose environments, key material, user data and dumps out of GitHub Actions. Stop on changed identity, missing required artifacts, unapproved scope or unsafe outputs.
 
 ## Aggregate SQL and stop criteria
 
-The query starts a repeatable-read, read-only transaction with bounded statement and lock timeouts. It checks the five- and fifteen-migration schema shapes and emits counts, not individual users, orders or values. Missing historical currency or provider fields are reported explicitly. Review authoritative currency and provider evidence separately.
+The query starts a repeatable-read, read-only transaction with bounded statement and lock timeouts. It handles the five-migration baseline schema and the upgraded schema, which has seventeen migrations as of 2026-12-28. It does not inspect the shipping columns that the last two migrations add. It emits counts, not individual users, orders or values. Missing historical currency or provider fields are reported explicitly. Review authoritative currency and provider evidence separately.
 
 | Signal | Before a production cutover |
 |---|---|
@@ -99,6 +99,6 @@ The query starts a repeatable-read, read-only transaction with bounded statement
 
 Before the cutover, Gate 1 found no anomalies, and "unknown image provenance" was cleared by the [verified image archives](#rollback-image-requirement). All criteria still apply to any later cutover and its fresh checkpoint.
 
-Use an owner-approved off-host checkpoint tied to the writer drain. In the restore namespace, verify the manifest before creating new volumes, restore the DB with approved roles and grants, restore files with matching owners and modes, and start the exact rollback image IDs with the recovered configuration. Verify five migration IDs, session policy, uploads and private smoke. Keep the upgraded state and a separate reconciliation ledger. A payment or SMTP delivery after the checkpoint may survive a database rollback. Confirm what was already delivered before any replay and obtain an owner decision on affected writes, sessions, RPO, RTO and the maintenance window.
+Use an owner-approved off-host checkpoint tied to the writer drain. In the restore namespace, verify the manifest before creating new volumes, restore the DB with approved roles and grants, restore files with matching owners and modes, and start the exact rollback image IDs with the recovered configuration. Verify the migration IDs recorded with the checkpoint (five for the R09 cutover checkpoint), session policy, uploads and private smoke. Keep the upgraded state and a separate reconciliation ledger. A payment or SMTP delivery after the checkpoint may survive a database rollback. Confirm what was already delivered before any replay and obtain an owner decision on affected writes, sessions, RPO, RTO and the maintenance window.
 
 See the [production runbook](production-runbook.md), [archive cutover](legacy-checkout-archive.md), and [VPS baseline evidence guide](r09-vps-version-evidence.md).

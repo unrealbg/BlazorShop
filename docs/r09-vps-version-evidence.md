@@ -1,6 +1,6 @@
 # Establishing the deployed VPS version (R09, read-only)
 
-Production has run `8253a5a` since the [R09 cutover on 2026-12-23](r09-production-recovery-qualification.md#production-cutover-2026-12-23). Before it, the owner confirmed `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`) as the production baseline, from evidence collected with the procedure below. The confirmed baseline and the API image caveat describe that pre-cutover deployment. The procedure only reads; it changes nothing on the VPS.
+The [R09 cutover on 2026-12-23](r09-production-recovery-qualification.md#production-cutover-2026-12-23) moved production to `8253a5a`. As of 2026-12-28 production runs `426a5e8` with 17 migrations: see [Current production state](r09-production-recovery-qualification.md#current-production-state-2026-12-28). Before the cutover, the owner confirmed `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`) as the production baseline, from evidence collected with the procedure below. The confirmed baseline and the API image caveat describe that pre-cutover deployment. The procedure only reads; it changes nothing on the VPS.
 
 ## Confirmed production baseline (2026-12-23)
 

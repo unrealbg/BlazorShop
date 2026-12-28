@@ -4,7 +4,7 @@ This repository contains an isolated GitHub-hosted rehearsal for upgrading a rep
 
 ## Scenarios and R09 status
 
-**The R09 production cutover to `8253a5a` was completed on 2026-12-23, without a rollback. See the [cutover record](r09-production-recovery-qualification.md#production-cutover-2026-12-23) for the result, the checks after it and the open hardening items.** The cutover was a separate, owner-approved operation. This rehearsal did not perform it.
+**The R09 production cutover to `8253a5a` was completed on 2026-12-23, without a rollback. See the [cutover record](r09-production-recovery-qualification.md#production-cutover-2026-12-23) for the result, the checks after it and the open hardening items.** The cutover was a separate, owner-approved operation. This rehearsal did not perform it. As of 2026-12-28 production runs the later release `426a5e8` with 17 migrations: see [Current production state](r09-production-recovery-qualification.md#current-production-state-2026-12-28).
 
 | Scenario | Status | Evidence |
 |---|---|---|
