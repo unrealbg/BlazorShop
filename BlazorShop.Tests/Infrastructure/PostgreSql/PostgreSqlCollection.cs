@@ -5,6 +5,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using Microsoft.EntityFrameworkCore;
     using Microsoft.EntityFrameworkCore.Diagnostics;
 
+    using Npgsql;
+
     using Testcontainers.PostgreSql;
 
     using Xunit;
@@ -23,13 +25,26 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(ResolveImage())
             .Build();
 
-        public string ConnectionString => _container.GetConnectionString();
+        /// <summary>Set to <c>true</c> to run the suite as the production application role, not as a superuser.</summary>
+        public const string AppRoleEnvironmentVariable = "BLAZORSHOP_TEST_POSTGRES_APP_ROLE";
+
+        private readonly bool _useAppRole = string.Equals(
+            Environment.GetEnvironmentVariable(AppRoleEnvironmentVariable), "true", StringComparison.OrdinalIgnoreCase);
+
+        public string ConnectionString => _useAppRole
+            ? AppDatabaseRole.ConnectionString(_container)
+            : _container.GetConnectionString();
 
         public string Image { get; } = ResolveImage();
 
         public async Task InitializeAsync()
         {
             await _container.StartAsync();
+            if (_useAppRole)
+            {
+                await AppDatabaseRole.ProvisionAsync(_container);
+            }
+
             await using var context = CreateContext();
             await context.Database.MigrateAsync();
         }
@@ -79,6 +94,23 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
 
             public Task<AppDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
                 Task.FromResult(CreateDbContext());
+        }
+
+        /// <summary>Empties schema public as the bootstrap role; the application role must not own the schema.</summary>
+        public async Task ResetSchemaAsync()
+        {
+            await using (var connection = new NpgsqlConnection(_container.GetConnectionString()))
+            {
+                await connection.OpenAsync();
+                await using var command = new NpgsqlCommand(
+                    "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;", connection);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            if (_useAppRole)
+            {
+                await AppDatabaseRole.ProvisionAsync(_container);
+            }
         }
 
         public async Task ResetDatabaseAsync()
