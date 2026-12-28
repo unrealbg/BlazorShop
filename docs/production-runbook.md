@@ -229,6 +229,7 @@ Optional compose overrides:
 - `BLAZORSHOP_REQUIRE_CONFIRMED_ACCOUNT`
 - `BLAZORSHOP_REQUIRE_CONFIRMED_EMAIL`
 - `BLAZORSHOP_CART_COOKIE_DOMAIN` (see below)
+- `BLAZORSHOP_DB_APP_USER` and `BLAZORSHOP_DB_APP_PASSWORD` (see below)
 
 ### Shared cart cookie domain
 
@@ -239,6 +240,39 @@ The storefront and the client app keep the cart in the `my-cart` cookie. When th
 - The cookie is sent to every host under that domain and any of them can change it. It holds only product IDs, quantities and display prices; the API still validates prices and stock at checkout.
 - On the first page load after the upgrade, an existing host-only cart becomes the shared cart. If a shared cart already exists, it wins and the host-only copy is deleted.
 - After a rollback to a release without this setting, or after clearing the value, a browser that already has the shared cookie can keep showing that old cart until the cookie expires (30 days) or the visitor deletes it.
+
+### Least-privilege database role
+
+In the official PostgreSQL image `POSTGRES_USER` is a superuser. Without further settings the API connects as that role (`blazorshop`), so a flaw in the API could reach server files, run programs in the database container and change every database and role. `scripts/provision-app-db-role.sh` prepares the role `blazorshop_app` for the API instead:
+
+- it is not a superuser, cannot create databases or roles, and cannot bypass row security;
+- it owns the tables in schema `public` and may create objects there, because the API applies migrations at startup. It does not own the schema or the database;
+- it may create temporary tables, which demo workspaces need.
+
+The role can still change or drop the shop's own tables, so backups stay as important as before.
+
+| Variable | Value |
+|---|---|
+| `BLAZORSHOP_DB_APP_USER` | `blazorshop_app` |
+| `BLAZORSHOP_DB_APP_PASSWORD` | a new secret of 32 to 128 letters and digits, for example from `openssl rand -hex 32`; not the bootstrap password |
+
+Set both or neither. Without them the API connects as `blazorshop`, as before. `BLAZORSHOP_DB_PASSWORD` and the `postgres` service do not change, and backups keep using `blazorshop`.
+
+To switch, take a backup, add both variables to `.env`, and run on the Docker host:
+
+```bash
+sed -n 's/^BLAZORSHOP_DB_APP_PASSWORD=//p' .env | bash scripts/provision-app-db-role.sh <postgres-container> &&
+docker compose -f compose.production.yml up -d --no-build --no-deps api &&
+docker compose -f compose.production.yml up -d --no-build --no-deps --force-recreate web
+```
+
+Pass the same Compose project name and override files that the deployment uses. The script needs `provision-app-db-role.sql` next to it. It works in one transaction with a 5-second lock timeout, and prints no password. It can run while the API is up, but requests can stall for a few seconds, so choose a quiet moment. Continue only after its `OK role=...` line; run it again if it reports a lock timeout or a deadlock. Always recreate `web` after `api`: nginx resolves the API address only when it starts.
+
+**After every database restore, run the script again before starting the API.** A backup taken before the switch gives the tables back to `blazorshop`, and `pg_restore` applies database-level grants only with `--create`. The API then stops at startup with `permission denied`; running the script and starting the API again fixes it.
+
+**On a new PostgreSQL cluster, create the role before `pg_restore`.** Roles are not part of a `pg_dump` archive, so `pg_restore --exit-on-error` stops at the first object that belongs to a missing role. Run the script on the empty database, restore, then run it once more.
+
+To roll back, remove both variables from `.env`, then recreate `api` and after it `web`. The bootstrap role can use tables that `blazorshop_app` owns, so the database needs no change. Before switching forward again, run the script once more: migrations applied during the rollback created tables that belong to `blazorshop`. Do not roll back this way if the API may have been compromised: an attacker could have left triggers in the application tables, and those would then run as a superuser. The same holds for restoring, as `blazorshop`, a backup taken after the compromise.
 
 ## Initial Administrator Bootstrap
 

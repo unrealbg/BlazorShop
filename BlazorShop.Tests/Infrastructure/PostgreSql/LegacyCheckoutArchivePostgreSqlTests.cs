@@ -38,10 +38,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         [Fact]
         public async Task FreshDatabaseAndNormalBootstrapApplyFullChainWithoutActiveLegacyModel()
         {
-            await using (var context = _database.CreateContext())
-            {
-                await ResetSchemaAsync(context);
-            }
+            await _database.ResetSchemaAsync();
 
             using var provider = CreateBootstrapProvider();
             await DatabaseMigrationBootstrapper.MigrateAsync(provider);
@@ -65,9 +62,9 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 3,
                 "baseline-user",
                 new DateTime(2024, 2, 3, 4, 5, 6, DateTimeKind.Utc));
+            await _database.ResetSchemaAsync();
             await using (var context = _database.CreateContext())
             {
-                await ResetSchemaAsync(context);
                 await context.Database.MigrateAsync(InitialMigration);
                 await InsertLegacyRowsAsync(context, [legacyRow]);
                 await context.Database.ExecuteSqlRawAsync("DROP TABLE \"__EFMigrationsHistory\";");
@@ -293,15 +290,6 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     _database.ConnectionString,
                     npgsql => npgsql.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName)))
                 .BuildServiceProvider();
-        }
-
-        private static Task ResetSchemaAsync(AppDbContext context)
-        {
-            return context.Database.ExecuteSqlRawAsync(
-                """
-                DROP SCHEMA IF EXISTS public CASCADE;
-                CREATE SCHEMA public;
-                """);
         }
 
         private static async Task InsertLegacyRowsAsync(

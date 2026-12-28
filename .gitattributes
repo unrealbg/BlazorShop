@@ -2,6 +2,8 @@
 # Set default behavior to automatically normalize line endings.
 ###############################################################################
 * text=auto
+# These run on the Linux host and inside the PostgreSQL container.
+scripts/provision-app-db-role.* text eol=lf
 
 ###############################################################################
 # Set default behavior for command prompt diff.

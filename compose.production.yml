@@ -21,7 +21,7 @@ services:
       dockerfile: BlazorShop.Presentation/BlazorShop.API/Dockerfile
     environment:
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=blazorshop;Username=blazorshop;Password=${BLAZORSHOP_DB_PASSWORD}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=blazorshop;Username=${BLAZORSHOP_DB_APP_USER:-blazorshop};Password=${BLAZORSHOP_DB_APP_PASSWORD:-${BLAZORSHOP_DB_PASSWORD}}
       Jwt__Key: ${BLAZORSHOP_JWT_KEY}
       Jwt__Issuer: ${BLAZORSHOP_API_BASE_URL:?BLAZORSHOP_API_BASE_URL is required}
       Jwt__Audience: ${BLAZORSHOP_API_BASE_URL:?BLAZORSHOP_API_BASE_URL is required}

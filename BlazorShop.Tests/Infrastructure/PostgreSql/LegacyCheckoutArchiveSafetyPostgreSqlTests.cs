@@ -258,12 +258,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
 
         private async Task ResetSchemaAndMigrateAsync(string targetMigration)
         {
+            await _database.ResetSchemaAsync();
             await using var context = _database.CreateContext();
-            await context.Database.ExecuteSqlRawAsync(
-                """
-                DROP SCHEMA IF EXISTS public CASCADE;
-                CREATE SCHEMA public;
-                """);
             await context.Database.MigrateAsync(targetMigration);
         }
 
