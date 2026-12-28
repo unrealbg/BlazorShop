@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net;
 
 using BlazorShop.Application.Diagnostics;
 using BlazorShop.Application.Options;
@@ -10,9 +11,12 @@ using BlazorShop.Storefront;
 using BlazorShop.Storefront.Services;
 using BlazorShop.Storefront.Services.Contracts;
 
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Http.Resilience;
+
+using Polly;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -28,6 +32,11 @@ builder.Services.AddOptions<SessionObservationOptions>()
     .Validate(options => !options.AllowInsecureDevelopmentTransport || builder.Environment.IsDevelopment(), "Insecure observation transport is Development-only.")
     .ValidateOnStart();
 builder.Services.AddTransient<StorefrontDemoSessionHandler>();
+builder.Services.AddTransient<StorefrontVisitorHandler>();
+builder.Services.AddOptions<StorefrontForwardedHeadersOptions>()
+    .Bind(builder.Configuration.GetSection(StorefrontForwardedHeadersOptions.SectionName))
+    .Validate(options => options.KnownProxies.All(proxy => IPAddress.TryParse(proxy, out _)), "ForwardedHeaders:KnownProxies must contain valid IP addresses.")
+    .ValidateOnStart();
 builder.Services.AddTransient<SessionObservationCredentialHandler>();
 builder.Services.AddSingleton<IValidateOptions<StorefrontApiOptions>, StorefrontApiOptionsValidator>();
 builder.Services.AddSingleton<IValidateOptions<ClientAppOptions>, StorefrontClientAppOptionsValidator>();
@@ -59,6 +68,7 @@ builder.Services.AddHttpClient<IStorefrontSessionResolver, StorefrontSessionReso
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false })
   .RedactLoggedHeaders(_ => true)
   .AddHttpMessageHandler<StorefrontDemoSessionHandler>()
+  .AddHttpMessageHandler<StorefrontVisitorHandler>()
   .AddHttpMessageHandler<SessionObservationCredentialHandler>();
 builder.Services.AddHttpClient<StorefrontApiClient>((serviceProvider, client) =>
 {
@@ -67,9 +77,25 @@ builder.Services.AddHttpClient<StorefrontApiClient>((serviceProvider, client) =>
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false })
   .RedactLoggedHeaders(_ => true)
   .AddHttpMessageHandler<StorefrontDemoSessionHandler>()
-  .AddStandardResilienceHandler(options => options.Retry.DisableForUnsafeHttpMethods());
+  .AddHttpMessageHandler<StorefrontVisitorHandler>()
+  .AddStandardResilienceHandler(options =>
+  {
+      // A 429 belongs to one visitor. The pipeline is shared, so counting it as a failure would
+      // open the circuit for everyone, and a retry would only spend more of that visitor's limit.
+      options.Retry.ShouldHandle = args => ValueTask.FromResult(IsSharedFailure(args.Outcome));
+      options.CircuitBreaker.ShouldHandle = args => ValueTask.FromResult(IsSharedFailure(args.Outcome));
+      options.Retry.DisableForUnsafeHttpMethods();
+  });
 
 var app = builder.Build();
+
+// Only the visitor address is taken from the proxy; scheme and host handling stay unchanged.
+var forwardedHeaders = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor, ForwardLimit = 1 };
+foreach (var proxy in app.Services.GetRequiredService<IOptions<StorefrontForwardedHeadersOptions>>().Value.KnownProxies)
+{
+    forwardedHeaders.KnownProxies.Add(IPAddress.Parse(proxy));
+}
+app.UseForwardedHeaders(forwardedHeaders);
 
 app.UseStaticFiles(new StaticFileOptions
 {
@@ -195,6 +221,9 @@ app.MapGet(StorefrontRoutes.Sitemap, async (HttpContext httpContext, IStorefront
 app.MapRazorComponents<App>();
 
 app.Run();
+
+static bool IsSharedFailure(Outcome<HttpResponseMessage> outcome) =>
+    outcome.Result?.StatusCode != HttpStatusCode.TooManyRequests && HttpClientResiliencePredicates.IsTransient(outcome);
 
 static Uri ResolveApiBaseAddress(IConfiguration configuration)
 {

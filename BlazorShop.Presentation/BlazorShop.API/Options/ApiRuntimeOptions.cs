@@ -81,6 +81,30 @@ namespace BlazorShop.API.Options
         /// by IP. They share the Enabled switch above.
         /// </summary>
         public UserRateLimitingOptions User { get; set; } = new();
+
+        /// <summary>
+        /// Per-visitor limit for public reads made by the server-rendered storefront, which would
+        /// otherwise put all its visitors into the one bucket of its own address.
+        /// </summary>
+        public StorefrontRateLimitingOptions Storefront { get; set; } = new();
+    }
+
+    public sealed class StorefrontRateLimitingOptions
+    {
+        /// <summary>
+        /// The storefront's host name on the private network. Only a connection from one of its
+        /// addresses may name a visitor. Empty turns the per-visitor buckets off.
+        /// </summary>
+        public string HostName { get; set; } = "storefront";
+
+        /// <summary>
+        /// API reads per visitor. One page needs about three, and the cart one per distinct product.
+        /// </summary>
+        public int PermitLimit { get; set; } = 300;
+
+        public int WindowSeconds { get; set; } = 60;
+
+        public bool IsValid() => PermitLimit > 0 && WindowSeconds > 0;
     }
 
     public sealed class UserRateLimitingOptions

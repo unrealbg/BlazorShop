@@ -64,6 +64,11 @@
         "PermitLimit": 5,
         "WindowSeconds": 60,
         "QueueLimit": 0
+      },
+      "Storefront": {
+        "HostName": "storefront",
+        "PermitLimit": 300,
+        "WindowSeconds": 60
       }
     }
   }

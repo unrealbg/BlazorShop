@@ -86,6 +86,21 @@ namespace BlazorShop.Tests.Application.Services.Payment
         }
 
         [Fact]
+        public async Task GetOrdersForUserAsync_NeverReturnsTheAdminNote()
+        {
+            var orderRepository = new Mock<IOrderRepository>();
+            orderRepository.Setup(repository => repository.GetByUserIdAsync("user-1"))
+                .ReturnsAsync([new Order { Reference = "NOTED", UserId = "user-1", AdminNote = "Internal note" }]);
+            var service = new OrderQueryService(orderRepository.Object, Mock.Of<IAppUserManager>());
+
+            var order = Assert.Single(await service.GetOrdersForUserAsync("user-1"));
+
+            Assert.Equal("NOTED", order.Reference);
+            Assert.Null(order.AdminNote);
+            Assert.False(order.RequiresPaymentAttention);
+        }
+
+        [Fact]
         public async Task GetOrdersForUserAsync_ReturnsTheAddressSnapshot_AndNullForLegacyOrders()
         {
             var address = BlazorShop.Testing.TestShippingAddress.Create();
