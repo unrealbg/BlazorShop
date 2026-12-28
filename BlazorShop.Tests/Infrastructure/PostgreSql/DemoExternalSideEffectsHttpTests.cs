@@ -41,7 +41,7 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
 
     public Task InitializeAsync() => database.ResetDatabaseAsync();
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync() => SetStoreShippingAsync(null);
 
     [Fact]
     public async Task DemoCheckout_RejectsCardWithoutCommerceState_AndSendsNoBankTransferEmail()
@@ -49,6 +49,7 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
         await using var smtp = new LoopbackSmtpSink();
         await using var api = await CreateHostAsync(smtp);
         var productId = await SeedProductAsync();
+        await SetStoreShippingAsync(9.50m);
         var (credential, user) = await SessionObservationHttpTests.StartDemoAsync(api, "User");
         var session = await api.LoginAsync(user, credential);
 
@@ -77,7 +78,10 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
 
         await InDemoAsync(api, credential, async db =>
         {
-            Assert.Equal(TestShippingAddress.Create(), OrderShippingAddress.Read(Assert.Single(await db.Orders.ToListAsync())));
+            var order = Assert.Single(await db.Orders.ToListAsync());
+            Assert.Equal(TestShippingAddress.Create(), OrderShippingAddress.Read(order));
+            // The demo starts from the default shipping settings, whatever the store itself charges.
+            Assert.Equal((25m, 4.99m, 29.99m), (order.SubtotalAmount, order.ShippingAmount, order.TotalAmount));
             // The demo customer starts with a default address, so the demo checkout is prefilled.
             var customer = await db.Users.SingleAsync(candidate => candidate.Email == user.Email);
             Assert.Equal(("10 Demo Street", "Sofia", "Bulgaria"), (customer.ShippingAddressLine1, customer.ShippingCity, customer.ShippingCountry));
@@ -219,6 +223,17 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
         if (credential is not null) request.Headers.Add("X-BlazorShop-Demo-Session", credential);
         if (body is not null) request.Content = JsonContent.Create(body);
         return request;
+    }
+
+    private async Task SetStoreShippingAsync(decimal? fee)
+    {
+        await using var db = database.CreateContext();
+        await db.AdminSettings.ExecuteDeleteAsync();
+        if (fee is not null)
+        {
+            db.AdminSettings.Add(new AdminSettings { StandardShippingFee = fee.Value, FreeShippingThreshold = null });
+            await db.SaveChangesAsync();
+        }
     }
 
     private async Task<Guid> SeedProductAsync()

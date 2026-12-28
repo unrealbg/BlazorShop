@@ -4,6 +4,7 @@
     using System.Security.Claims;
     using System.Text.Json;
 
+    using BlazorShop.Domain.Constants;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Web.Services;
     using BlazorShop.Web.Shared;
@@ -28,6 +29,9 @@
         private bool _hasTotalOverflow;
         private bool _isPaymentMethodsLoading;
         private string? _paymentMethodsError;
+        private ShippingPolicy? _shippingPolicy;
+        private bool _isShippingPolicyLoading;
+        private string? _shippingPolicyError;
         private bool _isSavingCart;
         private string? _busyCartLineKey;
         private Guid? _processingMethodId = null;
@@ -67,6 +71,7 @@
             _isCartLoading = true;
             _cartLoadError = null;
             _paymentMethodsError = null;
+            _shippingPolicyError = null;
             _showPaymentDialog = false;
 
             var cartJson = await this.CookieStorageService.GetAsync(Constant.Cart.Name);
@@ -84,7 +89,7 @@
             }
 
             this.BuildCartLines();
-            await LoadPaymentMethodsAsync();
+            await Task.WhenAll(LoadPaymentMethodsAsync(), LoadShippingPolicyAsync());
             _isCartLoading = false;
         }
 
@@ -106,20 +111,56 @@
             _isPaymentMethodsLoading = false;
         }
 
+        // Checkout stays closed without the policy: the customer must see the total before ordering.
+        private async Task LoadShippingPolicyAsync()
+        {
+            _isShippingPolicyLoading = true;
+            _shippingPolicy = null;
+            _shippingPolicyError = null;
+
+            var result = await this.CartService.GetShippingPolicyAsync();
+            if (this.QueryFailureNotifier.TryNotifyFailure(result, "Checkout", showToast: false) || result.Data is null)
+            {
+                _shippingPolicyError = FeedbackMessageResolver.ResolveQueryFailure(result, "We couldn't load the shipping cost right now. Please try again.");
+            }
+            else
+            {
+                _shippingPolicy = result.Data;
+            }
+
+            _isShippingPolicyLoading = false;
+        }
+
         // The API accepts orders only from the customer role. This check just explains it before the attempt.
         private static bool IsAdminWithoutCustomerRole(ClaimsPrincipal user) =>
             user.IsInRole(Constant.Administration.AdminRole) && !user.IsInRole(Constant.Administration.CustomerRole);
 
         private bool HasUnavailableCartLines => _cartLines.Any(line => line.IsUnavailable);
 
-        private string CartGrandTotalDisplay => _hasTotalOverflow ? "Unavailable" : $"€ {_cartLines.Sum(line => line.LineTotal):F2}";
+        // Null when a line total cannot be represented.
+        private decimal? CartSubtotal => _hasTotalOverflow ? null : _cartLines.Sum(line => line.LineTotal);
+
+        // The same rule as the server. Null while the policy or the subtotal is unknown.
+        private decimal? ShippingFee => CartSubtotal is { } subtotal ? _shippingPolicy?.CalculateFee(subtotal) : null;
+
+        /// <summary>What is still missing for free shipping, zero once reached, null when the store has no such offer.</summary>
+        private decimal? FreeShippingRemaining =>
+            CartSubtotal is { } subtotal && _shippingPolicy is { StandardShippingFee: > 0m, FreeShippingThreshold: { } threshold }
+                ? Math.Max(0m, threshold - subtotal)
+                : null;
+
+        private string CartSubtotalDisplay => CartSubtotal is { } subtotal ? Money(subtotal) : "Unavailable";
+
+        private string CartGrandTotalDisplay => CartSubtotal is { } subtotal && ShippingFee is { } fee ? Money(subtotal + fee) : "Unavailable";
+
+        private static string Money(decimal amount) => $"€ {amount:F2}";
 
         private void BuildCartLines()
         {
             _cartLines = CheckoutCartLineMapper.Build(_myCarts, _products);
             try
             {
-                _ = _cartLines.Sum(line => line.LineTotal);
+                _ = _cartLines.Sum(line => line.LineTotal) + ShippingConstraints.StandardShippingFeeMax;
                 _hasTotalOverflow = false;
             }
             catch (OverflowException)

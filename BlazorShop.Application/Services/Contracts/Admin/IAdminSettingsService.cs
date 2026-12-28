@@ -11,6 +11,8 @@ namespace BlazorShop.Application.Services.Contracts.Admin
 
         Task<ServiceResponse<OrderSettingsDto>> UpdateOrdersAsync(UpdateOrderSettingsDto request);
 
+        Task<ServiceResponse<ShippingSettingsDto>> UpdateShippingAsync(UpdateShippingSettingsDto request);
+
         Task<ServiceResponse<NotificationSettingsDto>> UpdateNotificationsAsync(UpdateNotificationSettingsDto request);
     }
 }

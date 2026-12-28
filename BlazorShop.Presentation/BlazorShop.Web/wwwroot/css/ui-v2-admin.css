@@ -54,6 +54,8 @@
 .v2-admin .form-floating { display: flex; flex-direction: column-reverse; position: static; margin: 0; }
 .v2-admin .form-floating > label { position: static; height: auto; padding: 0; margin: 0 0 6px; transform: none; opacity: 1; color: var(--obs-ink); background: transparent; pointer-events: auto; }
 .v2-admin .validation-message, .v2-admin .validation-summary-errors { color: var(--obs-danger-ink); font-size: .8rem; margin-block: 5px; }
+/* Keeps its height without a message, so a corrected field does not move the save button away from the click that leaves it. */
+.v2-admin .v2-message-slot { display: flow-root; min-height: 32px; }
 .v2-admin :is(input, select, textarea).invalid { border-color: var(--obs-danger-ink); }
 .v2-admin .bs-tab-button { min-height: 44px; border-radius: var(--obs-radius-sm); padding: 9px 14px; color: var(--obs-ink-secondary); background: var(--obs-surface); border: 1px solid var(--admin-line); font-size: .82rem; font-weight: 650; }
 .v2-admin .bs-tab-button-active { color: var(--obs-ink); background: var(--obs-brand-soft); border-color: var(--obs-brand); }

@@ -75,6 +75,11 @@
 .v2-workspace .validation-message, .v2-workspace .validation-summary-errors { color: var(--obs-danger-ink); font-size: .82rem; margin-top: 6px; }
 .v2-workspace :is(input, textarea).invalid { border-color: var(--obs-danger-ink); }
 .v2-workspace label { font-size: .8rem; font-weight: 650; }
+.v2-order-totals { max-width: 340px; margin: 16px 0 0 auto; font-size: .875rem; color: var(--obs-ink-secondary); }
+.v2-order-totals > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 6px; }
+.v2-order-totals dd { margin: 0; color: var(--obs-ink); font-weight: 600; white-space: nowrap; }
+.v2-order-totals .v2-order-total { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--obs-border); color: var(--obs-ink); font-size: 1rem; font-weight: 700; }
+.v2-free-badge { display: inline-block; padding: 1px 10px; border: 1px solid var(--obs-success-border); border-radius: 999px; background: var(--obs-success-bg); color: var(--obs-success-ink); font-size: .8rem; font-weight: 650; }
 .v2-address-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 16px; margin-top: 16px; }
 /* Room for one message line: a message that appears on blur must not move the submit button away from the click that caused the blur. */
 .v2-address-form [id$="-error"] { display: flow-root; min-height: 28px; }

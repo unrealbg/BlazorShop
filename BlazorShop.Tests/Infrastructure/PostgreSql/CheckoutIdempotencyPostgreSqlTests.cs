@@ -1761,7 +1761,8 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             IPaymentTransactionStore? paymentTransactionStore = null,
             ICheckoutIdempotencyStore? idempotencyStore = null,
             IStripePaymentStateTransitionService? stripeTransitionService = null,
-            StripeOptions? stripe = null)
+            StripeOptions? stripe = null,
+            IShippingPolicyProvider? shippingPolicy = null)
         {
             await using var context = _database.CreateContext();
             var commerce = new CommerceOptions { Currency = "EUR" };
@@ -1801,6 +1802,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Options.Create(commerce),
                 Options.Create(stripe),
                 new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
+                shippingPolicy ?? BlazorShop.Testing.TestShippingPolicy.NoFee,
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
             return await orchestrator.CheckoutAsync(checkout, userId, key);
         }

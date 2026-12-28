@@ -137,7 +137,8 @@ namespace BlazorShop.Tests.Application.Services.Payment
         private CheckoutOrchestrator CreateOrchestrator(
             BankTransferSettings settings,
             CommerceOptions? commerce = null,
-            StripeOptions? stripe = null) => new(
+            StripeOptions? stripe = null,
+            IShippingPolicyProvider? shippingPolicy = null) => new(
                 _products.Object,
                 _paymentMethods.Object,
                 _payment.Object,
@@ -154,6 +155,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 Options.Create(commerce ?? new CommerceOptions { Currency = "EUR" }),
                 Options.Create(stripe ?? new StripeOptions()),
                 new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
+                shippingPolicy ?? TestShippingPolicy.NoFee,
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
 
         public static TheoryData<Guid> AllPaymentMethods => new()
@@ -455,6 +457,54 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 address with { AddressLine2 = null, Notes = "Ring twice\r\nThen wait" },
                 OrderShippingAddress.Read(createdOrder!));
             Assert.Null(createdOrder!.ShippingAddressLine2);
+        }
+
+        [Theory]
+        [InlineData(3, "4.99")] // 99.99 is below the threshold of 100
+        [InlineData(4, "0")]
+        public async Task Shipping_IsAddedFromTheStorePolicy_AndSentToStripeAsItsOwnLine(int quantity, string expectedFee)
+        {
+            var fee = decimal.Parse(expectedFee, System.Globalization.CultureInfo.InvariantCulture);
+            var product = ConfigureProduct(price: 33.33m, quantity: 10);
+            ConfigurePaymentMethod(PaymentMethodIds.CreditCard, "Card");
+            Order? order = null;
+            _inventory.Setup(service => service.CreateOrderWithInventoryAsync(
+                    It.IsAny<Order>(), It.IsAny<InventoryReservationStatus>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+                .Callback<Order, InventoryReservationStatus, Guid, CancellationToken>((created, _, _, _) => order = created)
+                .ReturnsAsync(new InventoryReservationResult(true));
+            StripeCheckoutInitialization? sent = null;
+            _payment.Setup(service => service.Pay(It.IsAny<StripeCheckoutInitialization>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Callback<StripeCheckoutInitialization, string, CancellationToken>((initialization, _, _) => sent = initialization)
+                .ReturnsAsync(new PaymentInitializationResult(true, "https://checkout.stripe.test/session", ProviderSessionId: "cs_test"));
+            var orchestrator = CreateOrchestrator(_bankSettings, shippingPolicy: new TestShippingPolicy(4.99m, 100m));
+
+            var result = await orchestrator.CheckoutAsync(
+                new Checkout
+                {
+                    PaymentMethodId = PaymentMethodIds.CreditCard,
+                    Carts = [new CartLineRequest(product.Id, null, quantity)],
+                    ShippingAddress = TestShippingAddress.Create(),
+                },
+                "customer-1",
+                Guid.NewGuid());
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal((33.33m * quantity, fee, (33.33m * quantity) + fee), (order!.SubtotalAmount, order.ShippingAmount, order.TotalAmount));
+            var total = (long)(order.TotalAmount * 100m);
+            Assert.Equal(total, sent!.Lines.Sum(line => line.UnitAmount * line.Quantity));
+            _paymentTransactions.Verify(store => store.GetOrCreateStripeAsync(
+                order.Id, total, "EUR", It.IsAny<CancellationToken>()), Times.Once);
+            Assert.Equal(product.Id, sent.Lines[0].ProductId);
+            if (fee == 0m)
+            {
+                Assert.Single(sent.Lines);
+            }
+            else
+            {
+                Assert.Equal(new StripeCheckoutLineItem(Guid.Empty, null, "Shipping", null, 1, 499, "eur"), sent.Lines[1]);
+            }
+
+            Assert.Single(order.Lines);
         }
 
         [Fact]

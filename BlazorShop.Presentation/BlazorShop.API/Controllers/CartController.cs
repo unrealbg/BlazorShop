@@ -17,15 +17,18 @@
     {
         private readonly ICheckoutOrchestrator _checkoutOrchestrator;
         private readonly IOrderQueryService _orderQueryService;
+        private readonly IShippingPolicyProvider _shippingPolicyProvider;
 
         // Admin order listing and fulfillment changes live in AdminOrdersController, which pages
         // results and writes the admin audit log.
         public CartController(
             ICheckoutOrchestrator checkoutOrchestrator,
-            IOrderQueryService orderQueryService)
+            IOrderQueryService orderQueryService,
+            IShippingPolicyProvider shippingPolicyProvider)
         {
             _checkoutOrchestrator = checkoutOrchestrator;
             _orderQueryService = orderQueryService;
+            _shippingPolicyProvider = shippingPolicyProvider;
         }
 
         /// <summary>
@@ -78,6 +81,18 @@
                     this.Conflict(result.Response),
                 _ => this.StatusCode(StatusCodes.Status500InternalServerError),
             };
+        }
+
+        /// <summary>
+        /// The current shipping fee and free-shipping threshold, so checkout can preview the total.
+        /// The order itself is always priced again from the stored settings.
+        /// </summary>
+        [HttpGet("shipping-policy")]
+        [Authorize(Roles = "User, Admin")]
+        [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
+        public async Task<IActionResult> GetShippingPolicy(CancellationToken cancellationToken)
+        {
+            return this.Ok(await _shippingPolicyProvider.GetAsync(cancellationToken));
         }
 
         /// <summary>

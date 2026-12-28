@@ -109,6 +109,11 @@ namespace BlazorShop.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<decimal?>("FreeShippingThreshold")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(100.00m);
+
                     b.Property<string>("MaintenanceMessage")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -137,6 +142,11 @@ namespace BlazorShop.Infrastructure.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<decimal>("StandardShippingFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(4.99m);
+
                     b.Property<string>("StoreName")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -163,7 +173,12 @@ namespace BlazorShop.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("AdminSettings");
+                    b.ToTable("AdminSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminSettings_FreeShippingThreshold_Positive", "\"FreeShippingThreshold\" IS NULL OR \"FreeShippingThreshold\" > 0");
+
+                            t.HasCheckConstraint("CK_AdminSettings_StandardShippingFee_NonNegative", "\"StandardShippingFee\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("BlazorShop.Domain.Entities.Category", b =>

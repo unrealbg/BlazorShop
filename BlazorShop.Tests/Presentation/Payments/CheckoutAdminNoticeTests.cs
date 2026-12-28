@@ -1,6 +1,7 @@
 namespace BlazorShop.Tests.Presentation.Payments;
 
 using System.Text.RegularExpressions;
+using BlazorShop.Domain.Contracts.Payment;
 using BlazorShop.Tests.Presentation.Support;
 using BlazorShop.Web.Pages.Payments;
 using BlazorShop.Web.Services;
@@ -33,6 +34,8 @@ public sealed class CheckoutAdminNoticeTests
             QueryResult<GetProduct>.Succeeded(new GetProduct { Id = product, Name = "Runner", Price = 10m, Quantity = 5 }));
         var methods = new Mock<IPaymentMethodService>();
         methods.Setup(service => service.GetPaymentMethods()).ReturnsAsync(QueryResult<IEnumerable<GetPaymentMethod>>.Succeeded([]));
+        var checkout = new Mock<ICartService>();
+        checkout.Setup(service => service.GetShippingPolicyAsync()).ReturnsAsync(QueryResult<ShippingPolicy>.Succeeded(new ShippingPolicy(4.99m, 100m, "EUR")));
         await using var renderer = WebComponentRenderer.Create(services =>
         {
             services.AddAuthorizationCore();
@@ -41,6 +44,7 @@ public sealed class CheckoutAdminNoticeTests
             services.AddSingleton(cookies.Object);
             services.AddSingleton(products.Object);
             services.AddSingleton(methods.Object);
+            services.AddSingleton(checkout.Object);
             services.AddSingleton<IQueryFailureNotifier>(new QueryFailureNotifier(Mock.Of<INotificationService>()));
         });
 
