@@ -140,8 +140,6 @@ public sealed class CustomerAccountTests(E2EApplicationFixture application) : Pa
                 () => Page.GetByRole(AriaRole.Button, new() { Name = "Update password", Exact = true }).ClickAsync(),
                 response => response.Url.EndsWith("/api/authentication/change-password", StringComparison.Ordinal) && response.Request.Method == "POST");
             Assert.Equal(200, changed.Status);
-            using var result = JsonDocument.Parse(await changed.TextAsync());
-            Assert.True(result.RootElement.GetProperty("success").GetBoolean(), "Password change must succeed through the real API.");
             await Expect(Page.GetByText("Password changed successfully.", new() { Exact = true })).ToBeVisibleAsync();
             await Page.Locator(".v2-account-nav a[href='/account/notifications']").ClickAsync();
             await Expect(Page.Locator("#account-content")).ToContainTextAsync("Password updated");

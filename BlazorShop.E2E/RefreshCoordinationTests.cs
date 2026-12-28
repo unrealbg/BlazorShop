@@ -12,7 +12,8 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
 
     // Boot readiness (WebAssembly start, session restoration and first rendered UI) is recorded per tab
     // and, when a wait fails, dumped as a redacted timeline for every tab (RC audit R01, issue #134).
-    // Timeouts are deliberately unchanged: diagnostics must not turn a stall into a pass.
+    // Timeouts are deliberately unchanged: diagnostics must not turn a stall into a pass. The only retry
+    // is one new navigation after the browser itself aborted the WebAssembly start (see WaitForBootAsync).
     private readonly Dictionary<IPage, BrowserBootDiagnostics> bootRecorders = new();
 
     // Wall-clock (Unix ms) of ReloadAsync() being called and returning, to place it on the reloaded
@@ -420,8 +421,12 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
     [Fact]
     public async Task LockTimeoutAndTabInterruption_ReleaseWithoutExecutingStaleCallback()
     {
-        await GoAsync(Page, "authentication/login");
-        await Expect(Page.Locator("h1")).ToBeVisibleAsync();
+        TrackBoot(Page, "primary");
+        await WaitForBootAsync(Page, "first tab login page", async () =>
+        {
+            await GoAsync(Page, "authentication/login");
+            await Expect(Page.Locator("h1")).ToBeVisibleAsync(new() { Timeout = (float)DefaultActionTimeout.TotalMilliseconds });
+        }, nameof(LockTimeoutAndTabInterruption_ReleaseWithoutExecutingStaleCallback), DefaultActionTimeout);
         var other = await OpenSecondaryTabAsync("authentication/login", page => page.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Exact = true }));
         await Page.EvaluateAsync("""
             async () => {
@@ -492,6 +497,11 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
         return recorder;
     }
 
+    // The wait must start with its own navigation (goto or reload), because running it again is the retry.
+    // It is retried at most once, and only when this document reported "Failed to start platform" with an
+    // AbortError/NS_ERROR_ABORT reason and saw no HTTP 4xx/5xx: Firefox CI sometimes aborts a _framework
+    // download, and then no application code has run. Stalls, application errors and failed assertions
+    // are never retried, and the aborted attempt always leaves its own record and report.
     private async Task WaitForBootAsync(IPage page, string step, Func<Task> wait, string scenario, TimeSpan budget)
     {
         var recorder = bootRecorders[page];
@@ -499,7 +509,18 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
         var browser = Browser.BrowserType.Name;
         try
         {
-            await wait();
+            try
+            {
+                await wait();
+            }
+            catch (Exception) when (recorder.PlatformStartAborted)
+            {
+                await AppendBootRecordAsync(page, directory, browser, scenario, step, recorder, budget, ready: false);
+                await WriteFailureReportAsync("boot-aborted-retried", page, scenario, step, (long)budget.TotalMilliseconds);
+                recorder.MarkNavigation($"single retry of '{step}' after an aborted platform start");
+                await wait();
+            }
+
             await AppendBootRecordAsync(page, directory, browser, scenario, step, recorder, budget, ready: true);
         }
         catch (Exception exception)
