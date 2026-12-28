@@ -95,7 +95,9 @@ check_upgraded_sessions() {
 checkout_request() {
     local token="$1" key="$2" quantity="$3" output="$4"
     jq -cn --arg product "$VARIANT_PRODUCT_ID" --arg variant "$VARIANT_ID" --argjson quantity "$quantity" \
-        '{paymentMethodId:"6f2c2a7e-9f9b-4a0d-9f7f-2a1b3c4d5e6f",carts:[{productId:$product,variantId:$variant,quantity:$quantity}]}' |
+        '{paymentMethodId:"6f2c2a7e-9f9b-4a0d-9f7f-2a1b3c4d5e6f",carts:[{productId:$product,variantId:$variant,quantity:$quantity}],
+          shippingAddress:{recipientName:"Rehearsal Customer",phone:"+359 2 000 0000",addressLine1:"10 Rehearsal Street",
+            city:"Sofia",postalCode:"1000",country:"Bulgaria"}}' |
         curl -sS --max-time 30 -o "$output.json" -D "$output.headers" -w '%{http_code}' \
             -H "Authorization: Bearer $token" -H "Idempotency-Key: $key" \
             -H 'Content-Type: application/json' --data-binary @- "$REHEARSAL_WEB_URL/api/cart/checkout"
