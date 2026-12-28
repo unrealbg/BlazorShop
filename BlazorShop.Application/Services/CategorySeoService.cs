@@ -2,12 +2,11 @@ namespace BlazorShop.Application.Services
 {
     using System.Text.Json;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Seo;
     using BlazorShop.Application.Exceptions;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Validations;
@@ -21,7 +20,6 @@ namespace BlazorShop.Application.Services
     {
         private readonly IGenericRepository<Category> _categoryRepository;
         private readonly ICategoryRepository _categoryReadRepository;
-        private readonly IMapper _mapper;
         private readonly ISlugService _slugService;
         private readonly IApplicationTransactionManager _transactionManager;
         private readonly ISeoRedirectAutomationService _seoRedirectAutomationService;
@@ -32,7 +30,6 @@ namespace BlazorShop.Application.Services
         public CategorySeoService(
             IGenericRepository<Category> categoryRepository,
             ICategoryRepository categoryReadRepository,
-            IMapper mapper,
             ISlugService slugService,
             IApplicationTransactionManager transactionManager,
             ISeoRedirectAutomationService seoRedirectAutomationService,
@@ -42,7 +39,6 @@ namespace BlazorShop.Application.Services
         {
             _categoryRepository = categoryRepository;
             _categoryReadRepository = categoryReadRepository;
-            _mapper = mapper;
             _slugService = slugService;
             _transactionManager = transactionManager;
             _seoRedirectAutomationService = seoRedirectAutomationService;
@@ -65,7 +61,7 @@ namespace BlazorShop.Application.Services
                 return NotFound("Category not found.");
             }
 
-            return Success(_mapper.Map<CategorySeoDto>(category), category.Id, "Category SEO retrieved successfully.");
+            return Success(category.ToCategorySeoDto(), category.Id, "Category SEO retrieved successfully.");
         }
 
         public async Task<ServiceResponse<CategorySeoDto>> UpdateAsync(Guid categoryId, UpdateCategorySeoDto request)
@@ -114,7 +110,7 @@ namespace BlazorShop.Application.Services
                 {
                     await EnsureRedirectAsync(oldPublicPath, newPublicPath);
 
-                    _mapper.Map(normalizedRequest, category);
+                    normalizedRequest.ApplyTo(category);
                     var rowsAffected = await _categoryRepository.UpdateAsync(category);
 
                     if (rowsAffected <= 0)
@@ -123,7 +119,7 @@ namespace BlazorShop.Application.Services
                     }
 
                     await LogAsync(category.Id, "Category SEO updated.", normalizedRequest);
-                    return Success(_mapper.Map<CategorySeoDto>(category), category.Id, "Category SEO updated successfully.");
+                    return Success(category.ToCategorySeoDto(), category.Id, "Category SEO updated successfully.");
                 });
             }
             catch (ServiceResponseException exception)

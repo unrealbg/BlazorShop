@@ -2,12 +2,11 @@
 {
     using System.Text.Json;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Category;
     using BlazorShop.Application.DTOs.Product;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Domain.Contracts;
@@ -17,14 +16,12 @@
     public class CategoryService : ICategoryService
     {
         private readonly IGenericRepository<Category> _genericRepository;
-        private readonly IMapper _mapper;
         private readonly ICategoryRepository _categoryRepository;
         private readonly IAdminAuditService? _auditService;
 
-        public CategoryService(IGenericRepository<Category> genericRepository, IMapper mapper, ICategoryRepository categoryRepository, IAdminAuditService? auditService = null)
+        public CategoryService(IGenericRepository<Category> genericRepository, ICategoryRepository categoryRepository, IAdminAuditService? auditService = null)
         {
             _genericRepository = genericRepository;
-            _mapper = mapper;
             _categoryRepository = categoryRepository;
             _auditService = auditService;
         }
@@ -32,18 +29,18 @@
         public async Task<IEnumerable<GetCategory>> GetAllAsync()
         {
             var result = await _genericRepository.GetAllAsync();
-            return result.Any() ? _mapper.Map<IEnumerable<GetCategory>>(result) : new List<GetCategory>();
+            return result.Any() ? result.ToGetCategories() : new List<GetCategory>();
         }
 
         public async Task<GetCategory> GetByIdAsync(Guid id)
         {
             var result = await _genericRepository.GetByIdAsync(id);
-            return result != null ? _mapper.Map<GetCategory>(result) : new GetCategory();
+            return result != null ? result.ToGetCategory() : new GetCategory();
         }
 
         public async Task<ServiceResponse> AddAsync(CreateCategory category)
         {
-            var entity = _mapper.Map<Category>(category);
+            var entity = category.ToCategory();
             int result = await _genericRepository.AddAsync(entity);
 
             if (result <= 0)
@@ -64,7 +61,7 @@
                 return new ServiceResponse(false, "Category not found");
             }
 
-            _mapper.Map(category, existingCategory);
+            category.ApplyTo(existingCategory);
             int result = await _genericRepository.UpdateAsync(existingCategory);
 
             if (result <= 0)
@@ -93,7 +90,7 @@
         public async Task<IEnumerable<GetProduct>> GetProductsByCategoryAsync(Guid id)
         {
             var result = await _categoryRepository.GetProductsByCategoryAsync(id);
-            return result.Any() ? _mapper.Map<IEnumerable<GetProduct>>(result) : [];
+            return result.Any() ? result.ToGetProducts() : [];
         }
 
         private async Task LogAsync(string action, Guid entityId, string summary, object metadata)

@@ -2,11 +2,10 @@ namespace BlazorShop.Application.Services
 {
     using System.Text.Json;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Seo;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Validations;
@@ -20,7 +19,6 @@ namespace BlazorShop.Application.Services
     {
         private readonly ISeoSettingsRepository _seoSettingsRepository;
         private readonly IGenericRepository<SeoSettings> _genericRepository;
-        private readonly IMapper _mapper;
         private readonly IValidationService _validationService;
         private readonly IValidator<UpdateSeoSettingsDto> _validator;
         private readonly IAdminAuditService? _auditService;
@@ -28,14 +26,12 @@ namespace BlazorShop.Application.Services
         public SeoSettingsService(
             ISeoSettingsRepository seoSettingsRepository,
             IGenericRepository<SeoSettings> genericRepository,
-            IMapper mapper,
             IValidationService validationService,
             IValidator<UpdateSeoSettingsDto> validator,
             IAdminAuditService? auditService = null)
         {
             _seoSettingsRepository = seoSettingsRepository;
             _genericRepository = genericRepository;
-            _mapper = mapper;
             _validationService = validationService;
             _validator = validator;
             _auditService = auditService;
@@ -44,7 +40,7 @@ namespace BlazorShop.Application.Services
         public async Task<SeoSettingsDto> GetCurrentAsync()
         {
             var settings = await _seoSettingsRepository.GetCurrentAsync();
-            return settings is null ? new SeoSettingsDto() : _mapper.Map<SeoSettingsDto>(settings);
+            return settings is null ? new SeoSettingsDto() : settings.ToSeoSettingsDto();
         }
 
         public async Task<ServiceResponse<SeoSettingsDto>> UpdateAsync(UpdateSeoSettingsDto request)
@@ -65,7 +61,7 @@ namespace BlazorShop.Application.Services
 
             if (currentSettings is null)
             {
-                var newSettings = _mapper.Map<SeoSettings>(request);
+                var newSettings = request.ToSeoSettings();
                 var addResult = await _genericRepository.AddAsync(newSettings);
 
                 if (addResult <= 0)
@@ -80,12 +76,12 @@ namespace BlazorShop.Application.Services
 
                 return new ServiceResponse<SeoSettingsDto>(true, "SEO settings created successfully.", newSettings.Id)
                 {
-                    Payload = _mapper.Map<SeoSettingsDto>(newSettings),
+                    Payload = newSettings.ToSeoSettingsDto(),
                     ResponseType = ServiceResponseType.Success,
                 };
             }
 
-            _mapper.Map(request, currentSettings);
+            request.ApplyTo(currentSettings);
             var updateResult = await _genericRepository.UpdateAsync(currentSettings);
 
             if (updateResult <= 0)
@@ -100,7 +96,7 @@ namespace BlazorShop.Application.Services
 
             return new ServiceResponse<SeoSettingsDto>(true, "SEO settings updated successfully.", currentSettings.Id)
             {
-                Payload = _mapper.Map<SeoSettingsDto>(currentSettings),
+                Payload = currentSettings.ToSeoSettingsDto(),
                 ResponseType = ServiceResponseType.Success,
             };
         }

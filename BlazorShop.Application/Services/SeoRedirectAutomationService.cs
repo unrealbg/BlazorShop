@@ -1,9 +1,8 @@
 namespace BlazorShop.Application.Services
 {
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Seo;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Validations;
     using BlazorShop.Domain.Constants;
@@ -20,20 +19,17 @@ namespace BlazorShop.Application.Services
 
         private readonly IGenericRepository<SeoRedirect> _genericRepository;
         private readonly ISeoRedirectRepository _seoRedirectRepository;
-        private readonly IMapper _mapper;
         private readonly IValidationService _validationService;
         private readonly IValidator<SeoRedirectDto> _validator;
 
         public SeoRedirectAutomationService(
             IGenericRepository<SeoRedirect> genericRepository,
             ISeoRedirectRepository seoRedirectRepository,
-            IMapper mapper,
             IValidationService validationService,
             IValidator<SeoRedirectDto> validator)
         {
             _genericRepository = genericRepository;
             _seoRedirectRepository = seoRedirectRepository;
-            _mapper = mapper;
             _validationService = validationService;
             _validator = validator;
         }
@@ -68,7 +64,7 @@ namespace BlazorShop.Application.Services
             {
                 if (existingRedirect.IsActive && SeoRedirectPathUtility.PathsEqual(existingRedirect.NewPath, normalizedNewPath))
                 {
-                    return Success(_mapper.Map<SeoRedirectDto>(existingRedirect), existingRedirect.Id, "Existing SEO redirect reused.");
+                    return Success(existingRedirect.ToSeoRedirectDto(), existingRedirect.Id, "Existing SEO redirect reused.");
                 }
 
                 return Conflict(ExistingRedirectConflictMessage);
@@ -88,7 +84,7 @@ namespace BlazorShop.Application.Services
                 return Failure("Automatic redirect could not be created.");
             }
 
-            return Success(_mapper.Map<SeoRedirectDto>(redirect), redirect.Id, "Automatic SEO redirect created successfully.");
+            return Success(redirect.ToSeoRedirectDto(), redirect.Id, "Automatic SEO redirect created successfully.");
         }
 
         private static ServiceResponse<SeoRedirectDto> Success(SeoRedirectDto payload, Guid id, string message)

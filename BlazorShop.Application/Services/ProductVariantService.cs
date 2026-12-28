@@ -1,8 +1,8 @@
 namespace BlazorShop.Application.Services
 {
-    using AutoMapper;
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Product.ProductVariant;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Entities;
@@ -11,28 +11,25 @@ namespace BlazorShop.Application.Services
     {
         private readonly IGenericRepository<ProductVariant> _variantRepository;
         private readonly IProductInventoryTopologyRepository _inventoryTopologyRepository;
-        private readonly IMapper _mapper;
 
         public ProductVariantService(
             IGenericRepository<ProductVariant> variantRepository,
-            IProductInventoryTopologyRepository inventoryTopologyRepository,
-            IMapper mapper)
+            IProductInventoryTopologyRepository inventoryTopologyRepository)
         {
             _variantRepository = variantRepository;
             _inventoryTopologyRepository = inventoryTopologyRepository;
-            _mapper = mapper;
         }
 
         public async Task<IEnumerable<GetProductVariant>> GetByProductIdAsync(Guid productId)
         {
             var all = await _variantRepository.GetAllAsync();
             var data = all.Where(v => v.ProductId == productId);
-            return data.Any() ? _mapper.Map<IEnumerable<GetProductVariant>>(data) : Array.Empty<GetProductVariant>();
+            return data.Any() ? data.ToGetProductVariants() : Array.Empty<GetProductVariant>();
         }
 
         public async Task<ServiceResponse> AddAsync(CreateProductVariant variant)
         {
-            var mapped = _mapper.Map<ProductVariant>(variant);
+            var mapped = variant.ToProductVariant();
             mapped.Id = mapped.Id == Guid.Empty ? Guid.NewGuid() : mapped.Id;
             mapped.Stock = 0;
             var result = await _inventoryTopologyRepository.AddVariantAsync(mapped);
@@ -53,7 +50,7 @@ namespace BlazorShop.Application.Services
             }
 
             var currentStock = existingVariant.Stock;
-            _mapper.Map(variant, existingVariant);
+            variant.ApplyTo(existingVariant);
             existingVariant.Stock = currentStock;
             var result = await _variantRepository.UpdateAsync(existingVariant);
             return result > 0 ? new ServiceResponse(true, "Variant updated successfully") : new ServiceResponse(false, "Variant not found");

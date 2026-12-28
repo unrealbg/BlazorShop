@@ -1,8 +1,7 @@
 namespace BlazorShop.Application.Services
 {
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs.Product;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Demo;
@@ -16,7 +15,6 @@ namespace BlazorShop.Application.Services
     {
         private readonly IProductRecommendationRepository _recommendationRepository;
         private readonly IProductReadRepository _productReadRepository;
-        private readonly IMapper _mapper;
         private readonly IMemoryCache _cache;
         private readonly IAppLogger<ProductRecommendationService> _logger;
         private readonly RecommendationOptions _options;
@@ -27,7 +25,6 @@ namespace BlazorShop.Application.Services
         public ProductRecommendationService(
             IProductRecommendationRepository recommendationRepository,
             IProductReadRepository productReadRepository,
-            IMapper mapper,
             IMemoryCache cache,
             IAppLogger<ProductRecommendationService> logger,
             IOptions<RecommendationOptions> options,
@@ -35,7 +32,6 @@ namespace BlazorShop.Application.Services
         {
             _recommendationRepository = recommendationRepository;
             _productReadRepository = productReadRepository;
-            _mapper = mapper;
             _cache = cache;
             _logger = logger;
             _options = options.Value;
@@ -92,7 +88,7 @@ namespace BlazorShop.Application.Services
                       .GetRelatedProductsByCategoryAsync(productId, product.CategoryId, _options.MaxRecommendations);
                 }
 
-                var recommendations = _mapper.Map<IEnumerable<GetProductRecommendation>>(relatedProducts);
+                var recommendations = relatedProducts.ToGetProductRecommendations();
 
                 if (!recommendations.Any())
                 {
