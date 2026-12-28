@@ -10,6 +10,12 @@ namespace BlazorShop.Storefront.Services
     public class StorefrontSeoSettingsProvider : IStorefrontSeoSettingsProvider
     {
         private const string CacheKey = "storefront-seo-settings";
+        private static readonly TimeSpan SettingsLifetime = TimeSpan.FromMinutes(5);
+
+        // The cache is shared, so one failed or rate-limited read must not replace the settings for
+        // everyone: the last good ones are used instead, and the read is soon tried again.
+        private const string LastGoodCacheKey = "storefront-seo-settings-last-good";
+        private static readonly TimeSpan FallbackLifetime = TimeSpan.FromSeconds(10);
 
         private readonly StorefrontApiClient _apiClient;
         private readonly IConfiguration _configuration;
@@ -46,7 +52,8 @@ namespace BlazorShop.Storefront.Services
                 var fallbackSettings = CreateFallbackSettings();
                 if (!isDemoRequest)
                 {
-                    _memoryCache.Set(CacheKey, fallbackSettings, TimeSpan.FromMinutes(5));
+                    fallbackSettings = _memoryCache.Get<SeoSettingsDto>(LastGoodCacheKey) ?? fallbackSettings;
+                    _memoryCache.Set(CacheKey, fallbackSettings, FallbackLifetime);
                 }
                 return fallbackSettings;
             }
@@ -73,7 +80,8 @@ namespace BlazorShop.Storefront.Services
 
             if (!isDemoRequest)
             {
-                _memoryCache.Set(CacheKey, mappedSettings, TimeSpan.FromMinutes(5));
+                _memoryCache.Set(CacheKey, mappedSettings, SettingsLifetime);
+                _memoryCache.Set(LastGoodCacheKey, mappedSettings);
             }
             return mappedSettings;
         }

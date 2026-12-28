@@ -84,7 +84,7 @@
                     </div>
                     <div class="px-3 pt-3 text-sm"><ShippingAddressView Address="o.ShippingAddressDetails" Compact="true" /></div>
                     <div class="p-3 overflow-x-auto">
-                      <table role="table" class="bs-table-wide min-w-full table-fixed text-xs">
+                      <table role="table" class="order-lines bs-table-wide min-w-full table-fixed text-xs">
                         <colgroup>
                           <col class="w-[56%] sm:w-[52%]" />
                           <col class="w-[10%] sm:w-[8%]" />
@@ -116,7 +116,7 @@
                               <td data-label="Unit" class="px-2 py-1">@o.Currency @l.UnitPrice.ToString("F2")</td>
                               <td data-label="Total" class="px-2 py-1">@o.Currency @l.LineTotal.ToString("F2")</td>
                               <td data-label="Tracking" class="px-2 py-1">
-                                <div class="flex items-center gap-2">
+                                <div class="order-line-tracking flex items-center gap-2">
                                   @if (SafeHref.ForExternalUrl(o.TrackingUrl) is { } trackingHref)
                                   {
                                     <Tooltip Text="@trackingHref">

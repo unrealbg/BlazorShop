@@ -25,6 +25,7 @@ namespace BlazorShop.API
     using Microsoft.AspNetCore.RateLimiting;
     using Microsoft.AspNetCore.StaticFiles;
     using Microsoft.EntityFrameworkCore;
+    using Microsoft.Extensions.DependencyInjection.Extensions;
     using Microsoft.Extensions.Diagnostics.HealthChecks;
     using Microsoft.Extensions.FileProviders;
     using Microsoft.Extensions.Hosting;
@@ -90,7 +91,8 @@ namespace BlazorShop.API
                         && options.RateLimiting.QueueLimit >= 0
                         && options.RateLimiting.Auth.PermitLimit > 0
                         && options.RateLimiting.Auth.WindowSeconds > 0
-                        && options.RateLimiting.Auth.QueueLimit >= 0,
+                        && options.RateLimiting.Auth.QueueLimit >= 0
+                        && options.RateLimiting.Storefront.IsValid(),
                     $"{ApiRuntimeOptions.SectionName}:RateLimiting values must be positive.")
                 .Validate(
                     options => !string.IsNullOrWhiteSpace(options.Security.RefreshTokenCookieName)
@@ -104,6 +106,8 @@ namespace BlazorShop.API
                     $"{ApiRuntimeOptions.SectionName}:Security:AccessTokenLifetimeMinutes must be between 1 and 120.")
                 .ValidateOnStart();
             builder.Services.AddUserRateLimiting();
+            builder.Services.TryAddSingleton<IStorefrontHostLookup, DnsStorefrontHostLookup>();
+            builder.Services.TryAddSingleton<StorefrontPeerVerifier>();
 
             builder.Services.AddControllers().AddJsonOptions(opt =>
                 opt.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
@@ -162,6 +166,9 @@ namespace BlazorShop.API
                 }
 
                 var app = builder.Build();
+
+                // First: it must see the real TCP peer, before forwarded headers replace it.
+                app.UseMiddleware<StorefrontVisitorMiddleware>();
 
                 if (!app.Environment.IsDevelopment() && runtimeOptions.ForwardedHeaders.Enabled)
                 {
@@ -294,7 +301,11 @@ namespace BlazorShop.API
                     RateLimitRejectionResponse.GetRetryAfter(context.Lease),
                     cancellationToken));
 
-            options.AddPolicy(PublicApiRateLimitPolicyName, httpContext => CreateIpRateLimitPartition(httpContext, rateLimitOptions.PermitLimit, rateLimitOptions.WindowSeconds, rateLimitOptions.QueueLimit));
+            options.AddPolicy(
+                PublicApiRateLimitPolicyName,
+                httpContext => httpContext.Features.Get<StorefrontVisitorFeature>() is { } visitor
+                    ? CreateFixedWindowPartition($"storefront-visitor:{visitor.Address}", rateLimitOptions.Storefront.PermitLimit, rateLimitOptions.Storefront.WindowSeconds, queueLimit: 0)
+                    : CreateIpRateLimitPartition(httpContext, rateLimitOptions.PermitLimit, rateLimitOptions.WindowSeconds, rateLimitOptions.QueueLimit));
             options.AddPolicy(AuthApiRateLimitPolicyName, httpContext => CreateIpRateLimitPartition(httpContext, rateLimitOptions.Auth.PermitLimit, rateLimitOptions.Auth.WindowSeconds, rateLimitOptions.Auth.QueueLimit));
         }
 
@@ -318,8 +329,13 @@ namespace BlazorShop.API
         {
             var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
+            return CreateFixedWindowPartition(clientIp, permitLimit, windowSeconds, queueLimit);
+        }
+
+        private static RateLimitPartition<string> CreateFixedWindowPartition(string partitionKey, int permitLimit, int windowSeconds, int queueLimit)
+        {
             return RateLimitPartition.GetFixedWindowLimiter(
-                partitionKey: clientIp,
+                partitionKey: partitionKey,
                 factory: _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = permitLimit,
@@ -385,6 +401,12 @@ namespace BlazorShop.API
                 runtimeOptions.RateLimiting.Enabled,
                 runtimeOptions.RateLimiting.Auth.PermitLimit,
                 runtimeOptions.RateLimiting.Auth.WindowSeconds);
+            Log.Logger.Information(
+                "Storefront visitor rate limiting enabled: {Enabled} (host: {HostName}, limit: {PermitLimit} requests / {WindowSeconds}s per visitor)",
+                runtimeOptions.RateLimiting.Enabled && !string.IsNullOrWhiteSpace(runtimeOptions.RateLimiting.Storefront.HostName),
+                runtimeOptions.RateLimiting.Storefront.HostName,
+                runtimeOptions.RateLimiting.Storefront.PermitLimit,
+                runtimeOptions.RateLimiting.Storefront.WindowSeconds);
             Log.Logger.Information(
                 "User rate limiting enabled: {Enabled} (checkout: {CheckoutLimit} / {CheckoutWindow}s, credential: {CredentialLimit} / {CredentialWindow}s, upload: {UploadLimit} / {UploadWindow}s)",
                 runtimeOptions.RateLimiting.Enabled,

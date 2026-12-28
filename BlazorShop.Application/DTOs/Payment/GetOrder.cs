@@ -54,6 +54,7 @@ namespace BlazorShop.Application.DTOs.Payment
 
         public string? BillingAddress { get; set; }
 
+        /// <summary>Admin views only: internal staff note. Customer-facing order queries always leave it null.</summary>
         public string? AdminNote { get; set; }
 
         public uint Version { get; set; }

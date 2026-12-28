@@ -131,6 +131,9 @@ Runtime__RateLimiting__User__Credential__PermitLimit=5
 Runtime__RateLimiting__User__Credential__WindowSeconds=60
 Runtime__RateLimiting__User__Upload__PermitLimit=20
 Runtime__RateLimiting__User__Upload__WindowSeconds=60
+Runtime__RateLimiting__Storefront__HostName=storefront
+Runtime__RateLimiting__Storefront__PermitLimit=300
+Runtime__RateLimiting__Storefront__WindowSeconds=60
 ```
 
 Standalone storefront hosts have a separate runtime contract:
@@ -293,6 +296,8 @@ Notes:
 - The compose example fixes the trusted proxy to the Web container IP `172.30.0.10`.
 - `Runtime__ForwardedHeaders__KnownProxies__0` and the Web service `ipv4_address` must stay aligned. If you change one, change the other in the same deployment change.
 - The compose example also sets `Runtime__ForwardedHeaders__ForwardLimit=1`; keep that value unless you intentionally add another trusted proxy hop directly in front of the API.
+- Server-rendered storefront pages read the API over the private network, so the API limits those reads per visitor (`Runtime:RateLimiting:Storefront`, 300 per minute) (per /64 network for IPv6) instead of per storefront container. The storefront names the visitor in `X-BlazorShop-Storefront-Visitor`. The API accepts that header only on a `GET` or `HEAD` whose TCP peer is an address of `Runtime:RateLimiting:Storefront:HostName` and is neither loopback nor a configured forwarded-headers proxy; from anyone else it is removed and ignored. Authentication limits never use it. If the name cannot be resolved, or the storefront reaches the API through a proxy, storefront traffic falls back to the ordinary 60 requests per minute of its address.
+- The storefront takes the visitor address from `X-Forwarded-For` only when the peer is loopback or listed in `ForwardedHeaders:KnownProxies`. The image defaults to `172.30.0.1`, the gateway of the Compose network, which is where a TLS proxy on the host connects from; set `ForwardedHeaders__KnownProxies__0` if the network changes. Bind the storefront port to loopback, as `compose.vps.yml` does. With the port open to the network, Docker can relay an outside connection from that same gateway address, and such a caller could name any visitor and so avoid the per-visitor limit of the storefront pages; the 60 and 5 per minute limits of direct API calls are not affected.
 - The compose example disables API-level HSTS and HTTPS redirection because the API sits behind the Web proxy. If you expose the API directly over HTTPS instead, re-enable both.
 - PayPal is not supported: the payment-method list hides the seeded PayPal row, and the former anonymous `GET /api/payment/paypal/capture` stub was removed. Adding PayPal needs a real provider integration and capture flow.
 
