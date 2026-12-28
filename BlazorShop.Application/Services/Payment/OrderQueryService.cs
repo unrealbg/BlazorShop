@@ -50,6 +50,7 @@ namespace BlazorShop.Application.Services.Payment
                     CustomerName = o.CustomerNameSnapshot,
                     CustomerEmail = o.CustomerEmailSnapshot,
                     ShippingAddress = o.ShippingAddressSnapshot,
+                    ShippingAddressDetails = OrderShippingAddress.Read(o),
                     BillingAddress = o.BillingAddressSnapshot,
                     AdminNote = o.AdminNote,
                     Version = o.Version,

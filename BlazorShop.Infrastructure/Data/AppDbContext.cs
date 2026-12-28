@@ -1,5 +1,6 @@
 ﻿namespace BlazorShop.Infrastructure.Data
 {
+    using BlazorShop.Domain.Constants;
     using BlazorShop.Domain.Entities;
     using BlazorShop.Domain.Entities.Identity;
     using BlazorShop.Domain.Entities.Payment;
@@ -122,6 +123,15 @@
                 .Property(user => user.CreatedOn)
                 .HasColumnType("timestamp with time zone")
                 .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+            builder.Entity<AppUser>(user =>
+            {
+                user.Property(item => item.ShippingAddressLine1).HasMaxLength(OrderConstraints.ShippingAddressLineMaxLength);
+                user.Property(item => item.ShippingAddressLine2).HasMaxLength(OrderConstraints.ShippingAddressLineMaxLength);
+                user.Property(item => item.ShippingCity).HasMaxLength(OrderConstraints.ShippingCityMaxLength);
+                user.Property(item => item.ShippingPostalCode).HasMaxLength(OrderConstraints.ShippingPostalCodeMaxLength);
+                user.Property(item => item.ShippingCountry).HasMaxLength(OrderConstraints.ShippingCountryMaxLength);
+            });
 
             builder.Entity<Order>()
                 .Property(order => order.AdminNote)

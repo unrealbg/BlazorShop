@@ -9,7 +9,7 @@
     <header class="v2-checkout-heading">
         <p class="v2-eyebrow">Checkout</p>
         <h1>Complete your order</h1>
-        <p class="v2-muted">Review your items and choose an available payment method.</p>
+        <p class="v2-muted">Review your items, enter the shipping address and choose an available payment method.</p>
     </header>
     <AuthorizeView>
         @if (IsAdminWithoutCustomerRole(context.User))
@@ -36,6 +36,7 @@
     else if (_cartLines.Any())
     {
         <div class="v2-checkout-grid">
+            <div class="v2-checkout-column">
             <section class="v2-checkout-panel" aria-labelledby="cart-heading">
                 <h2 id="cart-heading">My Cart</h2>
                 @if (_hasTotalOverflow)
@@ -81,6 +82,8 @@
                     </tbody>
                 </table>
             </section>
+            <ShippingAddressForm Address="_shippingAddress" OnValidSubmit="() => _showPaymentDialog = true" />
+            </div>
             <aside class="v2-checkout-panel v2-checkout-summary" aria-labelledby="summary-heading">
                 <h2 id="summary-heading">Order summary</h2>
                 <dl>
@@ -96,7 +99,7 @@
                 }
                 <AuthorizeView>
                     <Authorized>
-                        <button type="button" class="bs-button bs-button-primary v2-full" disabled="@(IsAdminWithoutCustomerRole(context.User) || HasUnavailableCartLines || _isSavingCart || _isPaymentMethodsLoading || !string.IsNullOrWhiteSpace(_paymentMethodsError) || _processingMethodId.HasValue)" @onclick="() => _showPaymentDialog = true">@(_isPaymentMethodsLoading ? "Loading payment methods..." : "Checkout")</button>
+                        <button type="submit" form="@ShippingAddressForm.FormId" class="bs-button bs-button-primary v2-full" disabled="@(IsAdminWithoutCustomerRole(context.User) || HasUnavailableCartLines || _isSavingCart || _isPaymentMethodsLoading || !string.IsNullOrWhiteSpace(_paymentMethodsError) || _processingMethodId.HasValue)">@(_isPaymentMethodsLoading ? "Loading payment methods..." : "Checkout")</button>
                     </Authorized>
                     <NotAuthorized>
                         <button type="button" class="bs-button bs-button-primary v2-full" @onclick="() => Checkout()">Checkout</button>

@@ -235,7 +235,16 @@ namespace BlazorShop.Infrastructure.Demo
             await using var scope = _scopeFactory.CreateAsyncScope();
             var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
-            await CreateUserAsync(userManager, _options.CustomerEmail, "Demo Customer", "User", cancellationToken);
+            // A synthetic address, so a demo checkout is prefilled and its orders look complete.
+            await CreateUserAsync(userManager, _options.CustomerEmail, "Demo Customer", "User", cancellationToken, user =>
+            {
+                user.PhoneNumber = "+359 2 000 0000";
+                user.ShippingAddressLine1 = "10 Demo Street";
+                user.ShippingAddressLine2 = "Floor 2, Apt. 5";
+                user.ShippingCity = "Sofia";
+                user.ShippingPostalCode = "1000";
+                user.ShippingCountry = "Bulgaria";
+            });
             await CreateUserAsync(userManager, _options.AdminEmail, "Demo Administrator", "Admin", cancellationToken);
         }
 
@@ -244,7 +253,8 @@ namespace BlazorShop.Infrastructure.Demo
             string email,
             string fullName,
             string role,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            Action<AppUser>? configure = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -257,6 +267,7 @@ namespace BlazorShop.Infrastructure.Demo
                 EmailConfirmed = true,
                 CreatedOn = DateTime.UtcNow,
             };
+            configure?.Invoke(user);
 
             var createResult = await userManager.CreateAsync(user, _options.Password);
             if (!createResult.Succeeded)

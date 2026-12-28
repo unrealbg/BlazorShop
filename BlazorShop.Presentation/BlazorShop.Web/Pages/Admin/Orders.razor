@@ -82,6 +82,7 @@
                         <button class="bs-subtle-action-link" @onclick="() => OpenTrackDialog(o)">Edit</button>
                       </div>
                     </div>
+                    <div class="px-3 pt-3 text-sm"><ShippingAddressView Address="o.ShippingAddressDetails" Compact="true" /></div>
                     <div class="p-3 overflow-x-auto">
                       <table role="table" class="bs-table-wide min-w-full table-fixed text-xs">
                         <colgroup>
@@ -220,6 +221,10 @@
           <div class="mt-1 text-slate-700">Fulfillment: @_detailsOrder.FulfillmentStatus</div>
           <div class="mt-1 text-slate-600">@_detailsOrder.ShippingCarrier @_detailsOrder.TrackingNumber</div>
           <div class="mt-1 break-all text-slate-500">@_detailsOrder.TrackingUrl</div>
+        </section>
+        <section class="bs-panel-soft p-4 lg:col-span-2" aria-label="Shipping address">
+          <div class="v2-label">Shipping address</div>
+          <ShippingAddressView Address="_detailsOrder.ShippingAddressDetails" />
         </section>
       </div>
       <div class="bs-table-shell mt-4 overflow-x-auto">

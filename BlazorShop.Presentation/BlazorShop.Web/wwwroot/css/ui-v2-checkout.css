@@ -4,6 +4,7 @@
 .v2-checkout-heading h1 { margin: 5px 0 12px; }
 .v2-checkout-heading p { margin-block: 4px; }
 .v2-checkout-grid { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 24px; align-items: start; }
+.v2-checkout-column { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; }
 .v2-checkout-panel { background: var(--obs-surface); border: 1px solid var(--obs-border); border-radius: var(--obs-radius-lg); padding: 24px; min-width: 0; box-shadow: var(--obs-shadow-card); }
 .v2-checkout-panel h2 { margin: 0 0 16px; font-size: 1.15rem; font-weight: 650; }
 .v2-checkout-panel p { margin-block: 12px; }

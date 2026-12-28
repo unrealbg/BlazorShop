@@ -4,8 +4,8 @@ set -Eeuo pipefail
 # The workflow pins the target to the exact event SHA and builds its OCI archives once.
 # The baseline comes from a reviewed profile in rehearsal/baselines/ (see profile_value below).
 readonly TARGET_SHA="${REHEARSAL_TARGET_SHA:?Missing target commit SHA}"
-readonly TARGET_MIGRATION_COUNT="15"
-readonly TARGET_MIGRATION_HEAD="20261218075700_AddPaymentEventAttention"
+readonly TARGET_MIGRATION_COUNT="16"
+readonly TARGET_MIGRATION_HEAD="20261225161752_AddShippingAddress"
 readonly BASELINE_MIGRATIONS=(
     20260412183234_InitialCreate
     20260412211723_AlignIdentityKeyLengths
@@ -24,6 +24,7 @@ readonly UPGRADE_MIGRATIONS=(
     20261101131138_AddRegistrationConfirmationOutbox
     20261217154813_AddRefreshTokenFamilyBounds
     20261218075700_AddPaymentEventAttention
+    20261225161752_AddShippingAddress
 )
 readonly POSTGRES_IMAGE="postgres:16.13-alpine3.23"
 readonly BASELINE_DOTNET_SDK_IMAGE="mcr.microsoft.com/dotnet/sdk:10.0.202-noble"
@@ -482,7 +483,7 @@ SQL
 }
 
 verify_target_database() {
-    assert_equal "$(printf '%s\n' "${BASELINE_MIGRATIONS[@]}" "${UPGRADE_MIGRATIONS[@]}")" "$(migration_ids postgres)" "exact ten forward migrations appended"
+    assert_equal "$(printf '%s\n' "${BASELINE_MIGRATIONS[@]}" "${UPGRADE_MIGRATIONS[@]}")" "$(migration_ids postgres)" "exact eleven forward migrations appended"
     assert_equal "$TARGET_MIGRATION_COUNT" "$(scalar postgres 'SELECT COUNT(*) FROM "__EFMigrationsHistory";')" "target migration count"
     assert_equal "$TARGET_MIGRATION_HEAD" "$(scalar postgres 'SELECT MAX("MigrationId") FROM "__EFMigrationsHistory";')" "target migration head"
     table_counts postgres > "$REPORT_DIR/table-counts-post-upgrade.txt"

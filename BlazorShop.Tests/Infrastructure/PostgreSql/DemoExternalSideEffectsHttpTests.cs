@@ -8,6 +8,7 @@ using System.Text.Json;
 using BlazorShop.Application.DTOs;
 using BlazorShop.Application.DTOs.Payment;
 using BlazorShop.Application.Options;
+using BlazorShop.Application.Services.Payment;
 using BlazorShop.Domain.Contracts.Payment;
 using BlazorShop.Domain.Entities;
 using BlazorShop.Domain.Entities.Payment;
@@ -74,7 +75,13 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
             Assert.Equal(HttpStatusCode.OK, bank.StatusCode);
         }
 
-        await InDemoAsync(api, credential, async db => Assert.Single(await db.Orders.ToListAsync()));
+        await InDemoAsync(api, credential, async db =>
+        {
+            Assert.Equal(TestShippingAddress.Create(), OrderShippingAddress.Read(Assert.Single(await db.Orders.ToListAsync())));
+            // The demo customer starts with a default address, so the demo checkout is prefilled.
+            var customer = await db.Users.SingleAsync(candidate => candidate.Email == user.Email);
+            Assert.Equal(("10 Demo Street", "Sofia", "Bulgaria"), (customer.ShippingAddressLine1, customer.ShippingCity, customer.ShippingCountry));
+        });
         await using var store = database.CreateContext();
         Assert.Empty(await store.Orders.ToListAsync());
         Assert.Equal(5, (await store.Products.SingleAsync(product => product.Id == productId)).Quantity);
@@ -193,7 +200,7 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
         IdentityHttpHost api, Session session, string credential, Guid productId, Guid methodId)
     {
         using var request = CreateRequest(HttpMethod.Post, "/api/cart/checkout", session, credential,
-            new Checkout { PaymentMethodId = methodId, Carts = [new CartLineRequest(productId, null, 1)] });
+            new Checkout { PaymentMethodId = methodId, Carts = [new CartLineRequest(productId, null, 1)], ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create() });
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         return await api.SendRawAsync(request);
     }

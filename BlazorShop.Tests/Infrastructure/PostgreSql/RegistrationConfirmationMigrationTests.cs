@@ -10,6 +10,7 @@ using BlazorShop.Application.Options;
 using BlazorShop.Domain.Entities;
 using BlazorShop.Domain.Entities.Payment;
 using BlazorShop.Infrastructure.Data;
+using BlazorShop.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -37,6 +38,7 @@ public sealed class RegistrationConfirmationMigrationTests(PostgreSqlFixture dat
         // This test isolates the outbox migration (Previous <-> Current). Login writes RefreshTokens
         // through the current model, so the later additive columns are shimmed and removed again.
         await AddLaterRefreshTokenColumnsAsync(db);
+        await LaterShippingAddressColumns.AddAsync(db);
         try
         {
             await using var api = await IdentityHttpHost.CreateAsync(database.ConnectionString, configureServices: services =>
@@ -54,7 +56,8 @@ public sealed class RegistrationConfirmationMigrationTests(PostgreSqlFixture dat
                 checkout.Headers.Authorization = new AuthenticationHeaderValue("Bearer", customer.AccessToken);
                 checkout.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
                 checkout.Content = JsonContent.Create(new { paymentMethodId = PaymentMethodIds.CashOnDelivery,
-                    carts = new[] { new { productId = product.Id, quantity = 1 } } });
+                    carts = new[] { new { productId = product.Id, quantity = 1 } },
+                    shippingAddress = TestShippingAddress.Create() });
                 using var placed = await api.SendRawAsync(checkout);
                 Assert.Equal(HttpStatusCode.OK, placed.StatusCode);
             }
@@ -89,6 +92,7 @@ public sealed class RegistrationConfirmationMigrationTests(PostgreSqlFixture dat
         finally
         {
             await RemoveLaterRefreshTokenColumnsAsync(db);
+            await LaterShippingAddressColumns.RemoveAsync(db);
         }
     }
 
@@ -113,6 +117,7 @@ public sealed class RegistrationConfirmationMigrationTests(PostgreSqlFixture dat
     {
         await using var db = database.CreateContext();
         await db.Database.MigrateAsync(Previous);
+        await LaterShippingAddressColumns.AddAsync(db);
         await using var api = await IdentityHttpHost.CreateAsync(database.ConnectionString, configureServices: services =>
             services.Configure<RegistrationConfirmationOptions>(options => options.WorkerEnabled = false));
         var email = $"schema-failure-{Guid.NewGuid():N}@example.test";
@@ -125,6 +130,7 @@ public sealed class RegistrationConfirmationMigrationTests(PostgreSqlFixture dat
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(0, await db.Users.CountAsync(user => user.Email == email));
         Assert.DoesNotContain(Current, await db.Database.GetAppliedMigrationsAsync());
+        await LaterShippingAddressColumns.RemoveAsync(db);
         await db.Database.MigrateAsync();
         Assert.Equal(0, await db.RegistrationConfirmationDeliveries.CountAsync());
     }

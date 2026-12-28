@@ -153,6 +153,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 Options.Create(new CheckoutIdempotencyOptions()),
                 Options.Create(commerce ?? new CommerceOptions { Currency = "EUR" }),
                 Options.Create(stripe ?? new StripeOptions()),
+                new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
 
         public static TheoryData<Guid> AllPaymentMethods => new()
@@ -173,7 +174,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
             var lines = Enumerable.Range(0, 3).Select(_ => new CartLineRequest(Guid.NewGuid(), null, 1)).ToList();
 
             var result = await orchestrator.CheckoutAsync(
-                new Checkout { PaymentMethodId = paymentMethodId, Carts = lines },
+                new Checkout { PaymentMethodId = paymentMethodId, Carts = lines, ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create() },
                 "customer-1",
                 Guid.NewGuid());
 
@@ -218,6 +219,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 {
                     PaymentMethodId = PaymentMethodIds.CashOnDelivery,
                     Carts = [new CartLineRequest(product.Id, null, 12), new CartLineRequest(product.Id, null, 8)],
+                    ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
                 },
                 "customer-1",
                 Guid.NewGuid());
@@ -273,7 +275,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
             var before = DateTime.UtcNow;
 
             var result = await orchestrator.CheckoutAsync(
-                new Checkout { PaymentMethodId = PaymentMethodIds.CreditCard, Carts = [new CartLineRequest(product.Id, null, 1)] },
+                new Checkout { PaymentMethodId = PaymentMethodIds.CreditCard, Carts = [new CartLineRequest(product.Id, null, 1)], ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create() },
                 "customer-1",
                 Guid.NewGuid());
 
@@ -323,6 +325,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
             {
                 PaymentMethodId = PaymentMethodIds.BankTransfer,
                 Carts = [new CartLineRequest(product.Id, null, 1)],
+                ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
             }, "customer-1", Guid.NewGuid());
 
             Assert.Equal(CheckoutExecutionStatus.BadRequest, result.Status);
@@ -340,10 +343,10 @@ namespace BlazorShop.Tests.Application.Services.Payment
         }
 
         [Fact]
-        public void CheckoutContract_ContainsOnlyPaymentSelectionAndCartIntent()
+        public void CheckoutContract_ContainsOnlyPaymentSelectionCartIntentAndShippingAddress()
         {
             Assert.Equal(
-                ["Carts", "PaymentMethodId"],
+                ["Carts", "PaymentMethodId", "ShippingAddress"],
                 typeof(Checkout).GetProperties().Select(property => property.Name).Order().ToArray());
             Assert.Equal(
                 ["ProductId", "Quantity", "VariantId"],
@@ -399,6 +402,59 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 It.IsAny<Guid>(),
                 It.IsAny<CancellationToken>()), Times.Once);
             VerifyStripeWasNotCalled();
+        }
+
+        [Theory]
+        [MemberData(nameof(AllPaymentMethods))]
+        public async Task MissingOrIncompleteAddress_IsRejectedBeforeTheClaim_ForEveryPaymentMethod(Guid paymentMethodId)
+        {
+            ShippingAddressDto?[] invalid = [null, new(), BlazorShop.Testing.TestShippingAddress.Create() with { City = "  " }];
+            foreach (var address in invalid)
+            {
+                var result = await _orchestrator.CheckoutAsync(
+                    new Checkout { PaymentMethodId = paymentMethodId, Carts = [new CartLineRequest(Guid.NewGuid(), null, 1)], ShippingAddress = address },
+                    "customer-1",
+                    Guid.NewGuid());
+
+                Assert.Equal(CheckoutExecutionStatus.BadRequest, result.Status);
+                Assert.Contains(address is null ? "A shipping address is required." : "City is required.", result.Message);
+            }
+
+            VerifyNoClaim();
+            VerifyInventoryWasNotCreated();
+            VerifyStripeWasNotCalled();
+        }
+
+        [Fact]
+        public async Task Checkout_PersistsTheTrimmedAddressOnTheOrderItCreates()
+        {
+            var product = ConfigureProduct(price: 25m, quantity: 3);
+            ConfigurePaymentMethod(PaymentMethodIds.CashOnDelivery, "Cash on Delivery");
+            Order? createdOrder = null;
+            _inventory.Setup(service => service.CreateOrderWithInventoryAsync(
+                    It.IsAny<Order>(),
+                    InventoryReservationStatus.Consumed,
+                    It.IsAny<Guid>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback<Order, InventoryReservationStatus, Guid, CancellationToken>((order, _, _, _) => createdOrder = order)
+                .ReturnsAsync(new InventoryReservationResult(true));
+            var address = BlazorShop.Testing.TestShippingAddress.Create();
+
+            var result = await _orchestrator.CheckoutAsync(
+                new Checkout
+                {
+                    PaymentMethodId = PaymentMethodIds.CashOnDelivery,
+                    Carts = [new CartLineRequest(product.Id, null, 1)],
+                    ShippingAddress = address with { RecipientName = $"  {address.RecipientName} ", AddressLine2 = "  ", Notes = "\nRing twice\r\nThen wait\n" },
+                },
+                "customer-1",
+                Guid.NewGuid());
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(
+                address with { AddressLine2 = null, Notes = "Ring twice\r\nThen wait" },
+                OrderShippingAddress.Read(createdOrder!));
+            Assert.Null(createdOrder!.ShippingAddressLine2);
         }
 
         [Fact]
@@ -816,7 +872,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
             ConfigurePaymentMethod(PaymentMethodIds.CreditCard, "Credit Card");
 
             var result = await _orchestrator.CheckoutAsync(
-                new Checkout { PaymentMethodId = PaymentMethodIds.CreditCard, Carts = [] },
+                new Checkout { PaymentMethodId = PaymentMethodIds.CreditCard, Carts = [], ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create() },
                 "customer-1",
                 Guid.NewGuid());
 
@@ -852,7 +908,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
             ConfigurePaymentMethod(PaymentMethodIds.CashOnDelivery, "Cash on Delivery");
 
             var result = await _orchestrator.CheckoutAsync(
-                new Checkout { PaymentMethodId = PaymentMethodIds.CashOnDelivery, Carts = [] },
+                new Checkout { PaymentMethodId = PaymentMethodIds.CashOnDelivery, Carts = [], ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create() },
                 string.Empty,
                 Guid.NewGuid());
 
@@ -872,6 +928,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 {
                     PaymentMethodId = PaymentMethodIds.CashOnDelivery,
                     Carts = [new CartLineRequest(Guid.NewGuid(), null, 1)],
+                    ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
                 },
                 "deleted-customer",
                 Guid.NewGuid());
@@ -963,7 +1020,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
             params CartLineRequest[] lines)
         {
             return _orchestrator.CheckoutAsync(
-                new Checkout { PaymentMethodId = paymentMethodId, Carts = lines },
+                new Checkout { PaymentMethodId = paymentMethodId, Carts = lines, ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create() },
                 "customer-1",
                 Guid.NewGuid());
         }

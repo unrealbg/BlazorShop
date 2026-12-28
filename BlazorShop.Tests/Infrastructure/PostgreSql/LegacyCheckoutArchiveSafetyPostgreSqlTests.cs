@@ -51,6 +51,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 await ResetToPreviousMigrationAsync();
                 await using var context = _database.CreateContext();
                 await AddLaterPaymentProviderEventColumnsAsync(context);
+                await BlazorShop.Testing.LaterShippingAddressColumns.AddAsync(context);
                 var expectedRows = CreateRepresentativeLegacyRows();
                 await InsertLegacyRowsAsync(context, expectedRows);
                 var commerce = await SeedCommerceStateAsync(context);
@@ -81,6 +82,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 await ResetToPreviousMigrationAsync();
                 await using var context = _database.CreateContext();
                 await AddLaterPaymentProviderEventColumnsAsync(context);
+                await BlazorShop.Testing.LaterShippingAddressColumns.AddAsync(context);
                 var expectedRows = CreateRepresentativeLegacyRows();
                 await InsertLegacyRowsAsync(context, expectedRows);
                 var commerce = await SeedCommerceStateAsync(context);

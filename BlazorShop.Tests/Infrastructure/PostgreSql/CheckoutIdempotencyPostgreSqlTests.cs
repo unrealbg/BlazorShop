@@ -332,6 +332,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 {
                     PaymentMethodId = PaymentMethodIds.CashOnDelivery,
                     Carts = [new CartLineRequest(productId, Guid.NewGuid(), 1)],
+                    ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
                 },
                 "customer-1",
                 key);
@@ -344,6 +345,34 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             Assert.Equal(1, await assertionContext.Orders.CountAsync());
             Assert.Equal(4, (await assertionContext.Products.FindAsync(productId))!.Quantity);
             Assert.Equal(5, (await assertionContext.Products.FindAsync(otherProductId))!.Quantity);
+        }
+
+        [Fact]
+        public async Task ShippingAddress_IsPersistedOnce_ReplayedWhenUnchanged_AndConflictsWhenChanged()
+        {
+            await _database.ResetDatabaseAsync();
+            var productId = await SeedProductAsync(quantity: 5);
+            var key = Guid.NewGuid();
+            var address = BlazorShop.Testing.TestShippingAddress.Create();
+            Checkout With(ShippingAddressDto value)
+            {
+                var checkout = CreateCheckout(PaymentMethodIds.CashOnDelivery, productId, quantity: 1);
+                checkout.ShippingAddress = value;
+                return checkout;
+            }
+
+            var original = await ExecuteAsync(With(address), "customer-1", key);
+            var replay = await ExecuteAsync(With(address with { City = $" {address.City}  " }), "customer-1", key);
+            var conflict = await ExecuteAsync(With(address with { AddressLine1 = "11 Test Street" }), "customer-1", key);
+
+            Assert.True(original.Success, original.Message);
+            Assert.True(replay.IsReplay);
+            Assert.Equal(original.Payload!.OrderId, replay.Payload!.OrderId);
+            Assert.Equal(CheckoutExecutionStatus.Conflict, conflict.Status);
+            await using var assertionContext = _database.CreateContext();
+            var order = await assertionContext.Orders.SingleAsync();
+            Assert.Equal(address, OrderShippingAddress.Read(order));
+            Assert.Equal(4, (await assertionContext.Products.FindAsync(productId))!.Quantity);
         }
 
         [Fact]
@@ -563,6 +592,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     new CartLineRequest(orderedIds[1], null, 1),
                     new CartLineRequest(orderedIds[0], null, 1),
                 ],
+                ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
             };
             var attempts = 0;
             var provider = new RecordingPaymentService(_ => Task.FromResult(
@@ -598,6 +628,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             {
                 PaymentMethodId = PaymentMethodIds.CreditCard,
                 Carts = [new CartLineRequest(productId, variantId, 1)],
+                ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
             };
             var attempts = 0;
             var provider = new RecordingPaymentService(_ => Task.FromResult(
@@ -1493,6 +1524,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     new CartLineRequest(secondProductId, null, 1),
                     new CartLineRequest(firstProductId, null, 2),
                 ],
+                ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
             };
             var equivalent = new Checkout
             {
@@ -1502,6 +1534,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                     new CartLineRequest(secondProductId, null, 1),
                     new CartLineRequest(firstProductId, null, 3),
                 ],
+                ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
             };
 
             var original = await ExecuteAsync(first, "customer-1", key);
@@ -1767,6 +1800,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 }),
                 Options.Create(commerce),
                 Options.Create(stripe),
+                new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
             return await orchestrator.CheckoutAsync(checkout, userId, key);
         }
@@ -1861,6 +1895,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
         {
             PaymentMethodId = paymentMethodId,
             Carts = [new CartLineRequest(productId, null, quantity)],
+            ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
         };
 
         private static async Task<T[]> RunConcurrentlyAsync<T>(

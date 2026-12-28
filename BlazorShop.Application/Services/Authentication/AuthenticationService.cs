@@ -35,6 +35,7 @@
         private readonly IAccessTokenValidationCache _accessTokenValidationCache;
         private readonly IValidator<CompleteRequiredPasswordChange> _requiredPasswordChangeValidator;
         private readonly IPasswordChangeTicketService _passwordChangeTickets;
+        private readonly IValidator<UpdateProfile> _updateProfileValidator;
 
         public AuthenticationService(
             IAppTokenManager tokenManager,
@@ -51,7 +52,8 @@
             IOptions<IdentityConfirmationOptions> identityConfirmationOptions,
             IAccessTokenValidationCache accessTokenValidationCache,
             IValidator<CompleteRequiredPasswordChange> requiredPasswordChangeValidator,
-            IPasswordChangeTicketService passwordChangeTickets)
+            IPasswordChangeTicketService passwordChangeTickets,
+            IValidator<UpdateProfile> updateProfileValidator)
         {
             _tokenManager = tokenManager;
             _userManager = userManager;
@@ -68,6 +70,7 @@
             _accessTokenValidationCache = accessTokenValidationCache;
             _requiredPasswordChangeValidator = requiredPasswordChangeValidator;
             _passwordChangeTickets = passwordChangeTickets;
+            _updateProfileValidator = updateProfileValidator;
         }
 
         public async Task<ServiceResponse> CreateUser(CreateUser user)
@@ -376,6 +379,27 @@
             await _emailService.SendEmailAsync(email, "Confirm your email", confirmationLink);
         }
 
+        public async Task<UserProfile?> GetProfile(string userId)
+        {
+            var user = string.IsNullOrWhiteSpace(userId) ? null : await _userManager.GetUserByIdAsync(userId);
+            return user is null
+                ? null
+                : new UserProfile
+                {
+                    FullName = user.FullName,
+                    Email = user.Email,
+                    PhoneNumber = user.PhoneNumber,
+                    DefaultShippingAddress = new DefaultShippingAddress
+                    {
+                        AddressLine1 = user.ShippingAddressLine1,
+                        AddressLine2 = user.ShippingAddressLine2,
+                        City = user.ShippingCity,
+                        PostalCode = user.ShippingPostalCode,
+                        Country = user.ShippingCountry,
+                    },
+                };
+        }
+
         public async Task<ServiceResponse> UpdateProfile(string userId, UpdateProfile dto)
         {
             if (string.IsNullOrWhiteSpace(userId))
@@ -386,6 +410,12 @@
             if (string.IsNullOrWhiteSpace(dto.FullName))
             {
                 return new ServiceResponse(false, "Full name is required.");
+            }
+
+            var validation = await _validationService.ValidateAsync(dto, _updateProfileValidator);
+            if (!validation.Success)
+            {
+                return validation;
             }
 
             var user = await _userManager.GetUserByIdAsync(userId);
@@ -401,7 +431,11 @@
                 return new ServiceResponse(false, "Use Change email to change your email address.");
             }
 
-            var ok = await _userManager.UpdateUserAsync(userId, dto.FullName, dto.PhoneNumber);
+            var ok = await _userManager.UpdateUserAsync(
+                userId,
+                dto.FullName,
+                dto.PhoneNumber,
+                dto.DefaultShippingAddress?.Normalize());
             return ok
                 ? new ServiceResponse(true, "Profile updated successfully.")
                 : new ServiceResponse(false, "Failed to update profile.");
