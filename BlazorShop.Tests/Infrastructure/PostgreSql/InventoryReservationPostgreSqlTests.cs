@@ -18,7 +18,6 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
     using BlazorShop.Infrastructure.Repositories;
     using BlazorShop.Infrastructure.Repositories.Payment;
     using BlazorShop.Infrastructure.Services;
-    using BlazorShop.Tests.TestUtilities;
 
     using Microsoft.EntityFrameworkCore;
     using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -436,8 +435,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             var service = new BlazorShop.Application.Services.ProductService(
                 new ProductReadRepository(adminContext),
                 new GenericRepository<Product>(adminContext),
-                new ProductInventoryTopologyRepository(_database.CreateContextFactory()),
-                AutoMapperTestFactory.CreateMapper());
+                new ProductInventoryTopologyRepository(_database.CreateContextFactory()));
 
             var result = await service.UpdateAsync(new UpdateProduct
             {
@@ -470,8 +468,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
             await using var adminContext = _database.CreateContext();
             var service = new BlazorShop.Application.Services.ProductVariantService(
                 new GenericRepository<ProductVariant>(adminContext),
-                new ProductInventoryTopologyRepository(_database.CreateContextFactory()),
-                AutoMapperTestFactory.CreateMapper());
+                new ProductInventoryTopologyRepository(_database.CreateContextFactory()));
 
             var result = await service.UpdateAsync(new UpdateProductVariant
             {
@@ -506,8 +503,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 .SingleAsync(item => item.Id == variantId);
             var service = new BlazorShop.Application.Services.ProductVariantService(
                 new GenericRepository<ProductVariant>(adminContext),
-                new ProductInventoryTopologyRepository(_database.CreateContextFactory()),
-                AutoMapperTestFactory.CreateMapper());
+                new ProductInventoryTopologyRepository(_database.CreateContextFactory()));
 
             var update = await service.UpdateAsync(new UpdateProductVariant
             {

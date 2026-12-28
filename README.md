@@ -100,7 +100,7 @@ These are known areas being actively hardened; see the linked issues for the sou
 - Blazor WebAssembly (customer/admin workspace and existing interactive client)
 - Entity Framework Core 10 + PostgreSQL
 - ASP.NET Core Identity
-- AutoMapper, FluentValidation
+- FluentValidation
 - Serilog
 - OpenTelemetry
 - Microsoft Aspire AppHost / ServiceDefaults

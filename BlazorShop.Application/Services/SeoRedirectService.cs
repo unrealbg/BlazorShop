@@ -2,11 +2,10 @@ namespace BlazorShop.Application.Services
 {
     using System.Text.Json;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Seo;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Validations;
@@ -20,7 +19,6 @@ namespace BlazorShop.Application.Services
     {
         private readonly IGenericRepository<SeoRedirect> _genericRepository;
         private readonly ISeoRedirectRepository _seoRedirectRepository;
-        private readonly IMapper _mapper;
         private readonly IValidationService _validationService;
         private readonly IValidator<SeoRedirectDto> _validator;
         private readonly IAdminAuditService? _auditService;
@@ -28,14 +26,12 @@ namespace BlazorShop.Application.Services
         public SeoRedirectService(
             IGenericRepository<SeoRedirect> genericRepository,
             ISeoRedirectRepository seoRedirectRepository,
-            IMapper mapper,
             IValidationService validationService,
             IValidator<SeoRedirectDto> validator,
             IAdminAuditService? auditService = null)
         {
             _genericRepository = genericRepository;
             _seoRedirectRepository = seoRedirectRepository;
-            _mapper = mapper;
             _validationService = validationService;
             _validator = validator;
             _auditService = auditService;
@@ -44,7 +40,7 @@ namespace BlazorShop.Application.Services
         public async Task<IReadOnlyList<SeoRedirectDto>> GetAllAsync()
         {
             var redirects = await _genericRepository.GetAllAsync();
-            return _mapper.Map<List<SeoRedirectDto>>(redirects.OrderByDescending(redirect => redirect.CreatedOn).ThenBy(redirect => redirect.OldPath));
+            return redirects.OrderByDescending(redirect => redirect.CreatedOn).ThenBy(redirect => redirect.OldPath).ToSeoRedirectDtos();
         }
 
         public async Task<ServiceResponse<SeoRedirectDto>> GetByIdAsync(Guid id)
@@ -61,7 +57,7 @@ namespace BlazorShop.Application.Services
                 return NotFound("Redirect not found.");
             }
 
-            return Success(_mapper.Map<SeoRedirectDto>(redirect), redirect.Id, "SEO redirect retrieved successfully.");
+            return Success(redirect.ToSeoRedirectDto(), redirect.Id, "SEO redirect retrieved successfully.");
         }
 
         public async Task<ServiceResponse<SeoRedirectDto>> CreateAsync(UpsertSeoRedirectDto request)
@@ -82,7 +78,7 @@ namespace BlazorShop.Application.Services
                 return Conflict("Redirect old path is already in use.");
             }
 
-            var redirect = _mapper.Map<SeoRedirect>(request);
+            var redirect = request.ToSeoRedirect();
             var rowsAffected = await _genericRepository.AddAsync(redirect);
 
             if (rowsAffected <= 0)
@@ -91,7 +87,7 @@ namespace BlazorShop.Application.Services
             }
 
             await LogAsync("SeoRedirect.Created", redirect.Id, $"Redirect {redirect.OldPath} created.", redirect);
-            return Success(_mapper.Map<SeoRedirectDto>(redirect), redirect.Id, "SEO redirect created successfully.");
+            return Success(redirect.ToSeoRedirectDto(), redirect.Id, "SEO redirect created successfully.");
         }
 
         public async Task<ServiceResponse<SeoRedirectDto>> UpdateAsync(Guid id, UpsertSeoRedirectDto request)
@@ -124,7 +120,7 @@ namespace BlazorShop.Application.Services
                 return Conflict("Redirect old path is already in use.");
             }
 
-            _mapper.Map(request, redirect);
+            request.ApplyTo(redirect);
             var rowsAffected = await _genericRepository.UpdateAsync(redirect);
 
             if (rowsAffected <= 0)
@@ -133,7 +129,7 @@ namespace BlazorShop.Application.Services
             }
 
             await LogAsync("SeoRedirect.Updated", redirect.Id, $"Redirect {redirect.OldPath} updated.", redirect);
-            return Success(_mapper.Map<SeoRedirectDto>(redirect), redirect.Id, "SEO redirect updated successfully.");
+            return Success(redirect.ToSeoRedirectDto(), redirect.Id, "SEO redirect updated successfully.");
         }
 
         public async Task<ServiceResponse<SeoRedirectDto>> DeactivateAsync(Guid id)
@@ -159,7 +155,7 @@ namespace BlazorShop.Application.Services
             }
 
             await LogAsync("SeoRedirect.Deactivated", redirect.Id, $"Redirect {redirect.OldPath} deactivated.", redirect);
-            return Success(_mapper.Map<SeoRedirectDto>(redirect), redirect.Id, "SEO redirect deactivated successfully.");
+            return Success(redirect.ToSeoRedirectDto(), redirect.Id, "SEO redirect deactivated successfully.");
         }
 
         public async Task<ServiceResponse<SeoRedirectDto>> DeleteAsync(Guid id)
@@ -176,7 +172,7 @@ namespace BlazorShop.Application.Services
                 return NotFound("Redirect not found.");
             }
 
-            var payload = _mapper.Map<SeoRedirectDto>(redirect);
+            var payload = redirect.ToSeoRedirectDto();
             var rowsAffected = await _genericRepository.DeleteAsync(id);
 
             if (rowsAffected <= 0)
@@ -207,7 +203,7 @@ namespace BlazorShop.Application.Services
 
         private async Task<ServiceResponse<SeoRedirectDto>> ValidateAsync(UpsertSeoRedirectDto request)
         {
-            var validationDto = _mapper.Map<SeoRedirectDto>(request);
+            var validationDto = request.ToSeoRedirectDto();
             var validationResult = await _validationService.ValidateAsync(validationDto, _validator);
 
             if (!validationResult.Success)

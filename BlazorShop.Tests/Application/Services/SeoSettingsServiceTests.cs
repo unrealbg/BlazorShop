@@ -8,7 +8,6 @@ namespace BlazorShop.Tests.Application.Services
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Seo;
     using BlazorShop.Domain.Entities;
-    using BlazorShop.Tests.TestUtilities;
 
     using Moq;
 
@@ -28,7 +27,6 @@ namespace BlazorShop.Tests.Application.Services
             this._service = new SeoSettingsService(
                 this._seoSettingsRepository.Object,
                 this._genericRepository.Object,
-                AutoMapperTestFactory.CreateMapper(),
                 new ValidationService(),
                 new UpdateSeoSettingsDtoValidator());
         }

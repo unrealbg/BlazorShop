@@ -1,8 +1,7 @@
 ﻿namespace BlazorShop.Application.Services.Payment
 {
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs.Payment;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts.Demo;
     using BlazorShop.Application.Services.Contracts.Payment;
@@ -16,20 +15,17 @@
         private static readonly string[] DisabledPaymentMethodNames = ["PayPal"];
 
         private readonly IPaymentMethod _paymentMethod;
-        private readonly IMapper _mapper;
         private readonly StripeOptions _stripeOptions;
         private readonly bool _bankTransferConfigured;
         private readonly IDemoRequestContext _demoRequestContext;
 
         public PaymentMethodService(
             IPaymentMethod paymentMethod,
-            IMapper mapper,
             IOptions<StripeOptions> stripeOptions,
             IOptions<BankTransferSettings> bankTransferOptions,
             IDemoRequestContext demoRequestContext)
         {
             this._paymentMethod = paymentMethod;
-            this._mapper = mapper;
             this._stripeOptions = stripeOptions.Value;
             this._bankTransferConfigured = BankTransferConfiguration.ValidatedSnapshot(bankTransferOptions.Value) is not null;
             this._demoRequestContext = demoRequestContext;
@@ -64,7 +60,7 @@
                 return [];
             }
 
-            return this._mapper.Map<IEnumerable<GetPaymentMethod>>(supportedMethods);
+            return supportedMethods.ToGetPaymentMethods();
         }
     }
 }

@@ -2,10 +2,9 @@
 {
     using System.Security.Claims;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.UserIdentity;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Application.Services.Contracts.Logging;
@@ -24,7 +23,6 @@
         private readonly IAppUserManager _userManager;
         private readonly IAppRoleManager _roleManager;
         private readonly IAppLogger<AuthenticationService> _logger;
-        private readonly IMapper _mapper;
         private readonly IValidator<CreateUser> _createUserValidator;
         private readonly IValidator<LoginUser> _loginUserValidator;
         private readonly IValidator<ChangePassword> _changePasswordValidator;
@@ -42,7 +40,6 @@
             IAppUserManager userManager,
             IAppRoleManager roleManager,
             IAppLogger<AuthenticationService> logger,
-            IMapper mapper,
             IValidator<CreateUser> createUserValidator,
             IValidator<LoginUser> loginUserValidator,
             IValidationService validationService,
@@ -59,7 +56,6 @@
             _userManager = userManager;
             _roleManager = roleManager;
             _logger = logger;
-            _mapper = mapper;
             _createUserValidator = createUserValidator;
             _loginUserValidator = loginUserValidator;
             _validationService = validationService;
@@ -87,7 +83,7 @@
                 return new ServiceResponse { Message = "Email is required." };
             }
 
-            var mappedUser = _mapper.Map<AppUser>(user);
+            var mappedUser = user.ToAppUser();
             mappedUser.UserName = user.Email;
             mappedUser.PasswordHash = user.Password;
 
@@ -140,7 +136,7 @@
                 return new LoginResponse { Message = validationResult.Message ?? "Validation failed." };
             }
 
-            var mappedUser = _mapper.Map<AppUser>(user);
+            var mappedUser = user.ToAppUser();
             mappedUser.PasswordHash = user.Password;
 
             var currentUser = await _userManager.GetUserByEmailAsync(user.Email);

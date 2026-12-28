@@ -1,10 +1,9 @@
 namespace BlazorShop.Application.Services
 {
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs.Category;
     using BlazorShop.Application.DTOs.Discovery;
     using BlazorShop.Application.DTOs.Product;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.CategoryPersistence;
@@ -12,18 +11,15 @@ namespace BlazorShop.Application.Services
     public class PublicCatalogService : IPublicCatalogService
     {
         private readonly ICategoryRepository _categoryRepository;
-        private readonly IMapper _mapper;
         private readonly IProductReadRepository _productReadRepository;
         private readonly ISlugService _slugService;
 
         public PublicCatalogService(
             ICategoryRepository categoryRepository,
-            IMapper mapper,
             IProductReadRepository productReadRepository,
             ISlugService slugService)
         {
             _categoryRepository = categoryRepository;
-            _mapper = mapper;
             _productReadRepository = productReadRepository;
             _slugService = slugService;
         }
@@ -31,7 +27,7 @@ namespace BlazorShop.Application.Services
         public async Task<IEnumerable<GetCategory>> GetPublishedCategoriesAsync()
         {
             var categories = await _categoryRepository.GetPublishedCategoriesAsync();
-            return categories.Any() ? _mapper.Map<IEnumerable<GetCategory>>(categories) : [];
+            return categories.Any() ? categories.ToGetCategories() : [];
         }
 
         public async Task<GetPublicCatalogSitemap> GetPublishedSitemapAsync()
@@ -61,7 +57,7 @@ namespace BlazorShop.Application.Services
         public async Task<PagedResult<GetCatalogProduct>> GetPublishedCatalogPageAsync(ProductCatalogQuery query)
         {
             var result = await _productReadRepository.GetPublishedCatalogPageAsync(query);
-            var mappedItems = _mapper.Map<IReadOnlyList<GetCatalogProduct>>(result.Items);
+            var mappedItems = result.Items.ToGetCatalogProducts();
 
             return new PagedResult<GetCatalogProduct>
             {
@@ -80,7 +76,7 @@ namespace BlazorShop.Application.Services
             }
 
             var product = await _productReadRepository.GetPublishedProductDetailsByIdAsync(id);
-            return product is null ? null : _mapper.Map<GetProduct>(product);
+            return product is null ? null : product.ToGetProduct();
         }
 
         public async Task<GetProduct?> GetPublishedProductBySlugAsync(string slug)
@@ -92,7 +88,7 @@ namespace BlazorShop.Application.Services
             }
 
             var product = await _productReadRepository.GetPublishedProductBySlugAsync(normalizedSlug);
-            return product is null ? null : _mapper.Map<GetProduct>(product);
+            return product is null ? null : product.ToGetProduct();
         }
 
         public async Task<GetCategory?> GetPublishedCategoryByIdAsync(Guid id)
@@ -103,7 +99,7 @@ namespace BlazorShop.Application.Services
             }
 
             var category = await _categoryRepository.GetPublishedCategoryByIdAsync(id);
-            return category is null ? null : _mapper.Map<GetCategory>(category);
+            return category is null ? null : category.ToGetCategory();
         }
 
         public async Task<IReadOnlyList<GetCatalogProduct>> GetPublishedProductsByCategoryAsync(Guid categoryId)
@@ -114,7 +110,7 @@ namespace BlazorShop.Application.Services
             }
 
             var products = await _productReadRepository.GetPublishedProductsByCategoryAsync(categoryId);
-            return products.Count > 0 ? _mapper.Map<IReadOnlyList<GetCatalogProduct>>(products) : [];
+            return products.Count > 0 ? products.ToGetCatalogProducts() : [];
         }
 
         public async Task<GetCategoryPage?> GetPublishedCategoryPageBySlugAsync(string slug)
@@ -135,8 +131,8 @@ namespace BlazorShop.Application.Services
 
             return new GetCategoryPage
             {
-                Category = _mapper.Map<GetCategory>(category),
-                Products = _mapper.Map<IReadOnlyList<GetCatalogProduct>>(products),
+                Category = category.ToGetCategory(),
+                Products = products.ToGetCatalogProducts(),
             };
         }
 
