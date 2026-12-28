@@ -2,7 +2,6 @@
 {
     using System;
 
-    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services;
     using BlazorShop.Application.Services.Authentication;
@@ -22,7 +21,6 @@
     {
         public static IServiceCollection AddApplication(this IServiceCollection services, IConfiguration configuration)
         {
-            services.AddAutoMapper(cfg => cfg.AddProfile<MappingConfig>());
             services.AddSingleton<ISlugService, SlugService>();
             services.AddSingleton<ISeoMetadataBuilder, SeoMetadataBuilder>();
             services.AddScoped<IProductService, ProductService>();

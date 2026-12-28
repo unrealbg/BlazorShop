@@ -2,10 +2,9 @@
 {
     using System.Security.Claims;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.UserIdentity;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Application.Services.Contracts.Logging;
@@ -24,7 +23,6 @@
         private readonly IAppUserManager _userManager;
         private readonly IAppRoleManager _roleManager;
         private readonly IAppLogger<AuthenticationService> _logger;
-        private readonly IMapper _mapper;
         private readonly IValidator<CreateUser> _createUserValidator;
         private readonly IValidator<LoginUser> _loginUserValidator;
         private readonly IValidator<ChangePassword> _changePasswordValidator;
@@ -35,13 +33,13 @@
         private readonly IAccessTokenValidationCache _accessTokenValidationCache;
         private readonly IValidator<CompleteRequiredPasswordChange> _requiredPasswordChangeValidator;
         private readonly IPasswordChangeTicketService _passwordChangeTickets;
+        private readonly IValidator<UpdateProfile> _updateProfileValidator;
 
         public AuthenticationService(
             IAppTokenManager tokenManager,
             IAppUserManager userManager,
             IAppRoleManager roleManager,
             IAppLogger<AuthenticationService> logger,
-            IMapper mapper,
             IValidator<CreateUser> createUserValidator,
             IValidator<LoginUser> loginUserValidator,
             IValidationService validationService,
@@ -51,13 +49,13 @@
             IOptions<IdentityConfirmationOptions> identityConfirmationOptions,
             IAccessTokenValidationCache accessTokenValidationCache,
             IValidator<CompleteRequiredPasswordChange> requiredPasswordChangeValidator,
-            IPasswordChangeTicketService passwordChangeTickets)
+            IPasswordChangeTicketService passwordChangeTickets,
+            IValidator<UpdateProfile> updateProfileValidator)
         {
             _tokenManager = tokenManager;
             _userManager = userManager;
             _roleManager = roleManager;
             _logger = logger;
-            _mapper = mapper;
             _createUserValidator = createUserValidator;
             _loginUserValidator = loginUserValidator;
             _validationService = validationService;
@@ -68,6 +66,7 @@
             _accessTokenValidationCache = accessTokenValidationCache;
             _requiredPasswordChangeValidator = requiredPasswordChangeValidator;
             _passwordChangeTickets = passwordChangeTickets;
+            _updateProfileValidator = updateProfileValidator;
         }
 
         public async Task<ServiceResponse> CreateUser(CreateUser user)
@@ -84,7 +83,7 @@
                 return new ServiceResponse { Message = "Email is required." };
             }
 
-            var mappedUser = _mapper.Map<AppUser>(user);
+            var mappedUser = user.ToAppUser();
             mappedUser.UserName = user.Email;
             mappedUser.PasswordHash = user.Password;
 
@@ -137,7 +136,7 @@
                 return new LoginResponse { Message = validationResult.Message ?? "Validation failed." };
             }
 
-            var mappedUser = _mapper.Map<AppUser>(user);
+            var mappedUser = user.ToAppUser();
             mappedUser.PasswordHash = user.Password;
 
             var currentUser = await _userManager.GetUserByEmailAsync(user.Email);
@@ -376,6 +375,27 @@
             await _emailService.SendEmailAsync(email, "Confirm your email", confirmationLink);
         }
 
+        public async Task<UserProfile?> GetProfile(string userId)
+        {
+            var user = string.IsNullOrWhiteSpace(userId) ? null : await _userManager.GetUserByIdAsync(userId);
+            return user is null
+                ? null
+                : new UserProfile
+                {
+                    FullName = user.FullName,
+                    Email = user.Email,
+                    PhoneNumber = user.PhoneNumber,
+                    DefaultShippingAddress = new DefaultShippingAddress
+                    {
+                        AddressLine1 = user.ShippingAddressLine1,
+                        AddressLine2 = user.ShippingAddressLine2,
+                        City = user.ShippingCity,
+                        PostalCode = user.ShippingPostalCode,
+                        Country = user.ShippingCountry,
+                    },
+                };
+        }
+
         public async Task<ServiceResponse> UpdateProfile(string userId, UpdateProfile dto)
         {
             if (string.IsNullOrWhiteSpace(userId))
@@ -386,6 +406,12 @@
             if (string.IsNullOrWhiteSpace(dto.FullName))
             {
                 return new ServiceResponse(false, "Full name is required.");
+            }
+
+            var validation = await _validationService.ValidateAsync(dto, _updateProfileValidator);
+            if (!validation.Success)
+            {
+                return validation;
             }
 
             var user = await _userManager.GetUserByIdAsync(userId);
@@ -401,7 +427,11 @@
                 return new ServiceResponse(false, "Use Change email to change your email address.");
             }
 
-            var ok = await _userManager.UpdateUserAsync(userId, dto.FullName, dto.PhoneNumber);
+            var ok = await _userManager.UpdateUserAsync(
+                userId,
+                dto.FullName,
+                dto.PhoneNumber,
+                dto.DefaultShippingAddress?.Normalize());
             return ok
                 ? new ServiceResponse(true, "Profile updated successfully.")
                 : new ServiceResponse(false, "Failed to update profile.");

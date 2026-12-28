@@ -56,6 +56,27 @@ namespace BlazorShop.Tests.Presentation.Authentication
             Assert.Equal("/admin/orders", result);
         }
 
+        [Theory]
+        [InlineData("\\evil.example")]
+        [InlineData("/\\evil.example")]
+        [InlineData("/\t/evil.example")]
+        [InlineData("authentication/login")]
+        [InlineData("Authentication/Logout")]
+        [InlineData("account/../authentication/logout")]
+        public void ResolvePostLoginPath_WhenTheRouteLeavesTheSiteOrRepeatsAuthentication_UsesRoleDefault(string route)
+        {
+            Assert.Equal("/account", ProtectedRouteRedirectResolver.ResolvePostLoginPath(route, isAdmin: false));
+        }
+
+        [Theory]
+        [InlineData("//evil.example", "/evil.example")]
+        [InlineData("https://evil.example", "/https://evil.example")]
+        [InlineData("account/orders?page=2", "/account/orders")]
+        public void ResolvePostLoginPath_KeepsEveryResultOnThisSite(string route, string expected)
+        {
+            Assert.Equal(expected, ProtectedRouteRedirectResolver.ResolvePostLoginPath(route, isAdmin: false));
+        }
+
         [Fact]
         public void ResolvePostLoginPath_WhenCartRouteRequested_UsesRoleDefault()
         {

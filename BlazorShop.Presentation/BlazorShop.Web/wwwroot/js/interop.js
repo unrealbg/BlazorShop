@@ -95,7 +95,7 @@ export function renderLineChart(canvasId, labels, values, datasetOptions) {
     options: {
       plugins: {
         legend: { display: false },
-        tooltip: { backgroundColor: token("--obs-chrome-bg", "#0E1116"), padding: 10, cornerRadius: 6, displayColors: false },
+        tooltip: { backgroundColor: token("--obs-chrome-bg", "#141923"), padding: 10, cornerRadius: 6, displayColors: false },
       },
       scales: {
         x: { grid: { display: false }, border: { color: line }, ticks },

@@ -2,8 +2,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
 {
     using System.Security.Claims;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.UserIdentity;
     using BlazorShop.Application.Options;
@@ -11,6 +9,8 @@ namespace BlazorShop.Tests.Application.Services.Authentication
     using BlazorShop.Application.Services.Contracts.Authentication;
     using BlazorShop.Application.Services.Contracts.Logging;
     using BlazorShop.Application.Validations;
+    using BlazorShop.Application.Validations.Authentication;
+    using BlazorShop.Domain.Constants;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Authentication;
     using BlazorShop.Domain.Entities.Identity;
@@ -29,7 +29,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
         private readonly Mock<IAppUserManager> _userManagerMock;
         private readonly Mock<IAppRoleManager> _roleManagerMock;
         private readonly Mock<IAppLogger<AuthenticationService>> _loggerMock;
-        private readonly Mock<IMapper> _mapperMock;
         private readonly Mock<IValidator<CreateUser>> _createUserValidatorMock;
         private readonly Mock<IValidator<LoginUser>> _loginUserValidatorMock;
         private readonly Mock<IValidator<ChangePassword>> _changePasswordValidatorMock;
@@ -47,7 +46,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _userManagerMock = new Mock<IAppUserManager>();
             _roleManagerMock = new Mock<IAppRoleManager>();
             _loggerMock = new Mock<IAppLogger<AuthenticationService>>();
-            _mapperMock = new Mock<IMapper>();
             _createUserValidatorMock = new Mock<IValidator<CreateUser>>();
             _loginUserValidatorMock = new Mock<IValidator<LoginUser>>();
             _changePasswordValidatorMock = new Mock<IValidator<ChangePassword>>();
@@ -55,6 +53,9 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _emailServiceMock = new Mock<IEmailService>();
             _confirmationStoreMock.Setup(store => store.RegisterCustomerAsync(It.IsAny<AppUser>())).ReturnsAsync(RegistrationCommitResult.Created);
             _confirmationStoreMock.Setup(store => store.RequestDeliveryAsync(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(ConfirmationRequestResult.Queued);
+
+            _validationServiceMock.Setup(service => service.ValidateAsync(It.IsAny<UpdateProfile>(), It.IsAny<IValidator<UpdateProfile>>()))
+                .Returns((UpdateProfile profile, IValidator<UpdateProfile> validator) => new ValidationService().ValidateAsync(profile, validator));
 
             _authenticationService = CreateAuthenticationService();
         }
@@ -66,7 +67,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 _userManagerMock.Object,
                 _roleManagerMock.Object,
                 _loggerMock.Object,
-                _mapperMock.Object,
                 _createUserValidatorMock.Object,
                 _loginUserValidatorMock.Object,
                 _validationServiceMock.Object,
@@ -76,7 +76,22 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 Options.Create(identityConfirmationOptions ?? new IdentityConfirmationOptions()),
                 _accessTokenValidationCacheMock.Object,
                 _requiredPasswordChangeValidatorMock.Object,
-                _passwordChangeTicketsMock.Object);
+                _passwordChangeTicketsMock.Object,
+                new UpdateProfileValidator());
+        }
+
+        // The service builds these users itself, so they are matched by content, not by reference.
+        private static AppUser NewUserFor(CreateUser request)
+        {
+            return It.Is<AppUser>(user => user.Email == request.Email
+                && user.UserName == request.Email
+                && user.FullName == request.FullName
+                && user.PasswordHash == request.Password);
+        }
+
+        private static AppUser CredentialsOf(LoginUser request)
+        {
+            return It.Is<AppUser>(user => user.Email == request.Email && user.PasswordHash == request.Password);
         }
 
         [Fact]
@@ -85,7 +100,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             var loginUser = new LoginUser { Email = "test@example.com", Password = "Password123" };
             var appUser = new AppUser { Id = "userId", Email = loginUser.Email, EmailConfirmed = true, RequirePasswordChange = true };
             _validationServiceMock.Setup(v => v.ValidateAsync(loginUser, _loginUserValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(loginUser)).Returns(new AppUser { Email = loginUser.Email });
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(loginUser.Email)).ReturnsAsync(appUser);
             _userManagerMock.Setup(u => u.LoginUserAsync(It.IsAny<AppUser>())).ReturnsAsync(new UserLoginResult(true));
             _passwordChangeTicketsMock.Setup(t => t.Issue(appUser)).Returns("issued-ticket");
@@ -110,7 +124,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             var loginUser = new LoginUser { Email = "test@example.com", Password = "Password123" };
             var appUser = new AppUser { Id = "userId", Email = loginUser.Email, EmailConfirmed = true, RequirePasswordChange = true };
             _validationServiceMock.Setup(v => v.ValidateAsync(loginUser, _loginUserValidatorMock.Object)).ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(loginUser)).Returns(new AppUser { Email = loginUser.Email });
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(loginUser.Email)).ReturnsAsync(appUser);
             _userManagerMock.Setup(u => u.LoginUserAsync(It.IsAny<AppUser>()))
                 .ReturnsAsync(new UserLoginResult(false, IsLockedOut: scenario == "locked-out"));
@@ -216,8 +229,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
 
             _validationServiceMock.Setup(v => v.ValidateAsync(createUser, _createUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(createUser)).Returns(mappedUser);
-            _userManagerMock.Setup(u => u.CreateUserAsync(mappedUser)).ReturnsAsync(true);
+            _userManagerMock.Setup(u => u.CreateUserAsync(NewUserFor(createUser))).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(createUser.Email))
                 .ReturnsAsync(mappedUser);
             _roleManagerMock.Setup(r => r.AddUserToRoleAsync(mappedUser, "User"))
@@ -231,9 +243,9 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             // Assert
             Assert.True(result.Success);
             Assert.Equal("User created successfully.", result.Message);
-            _confirmationStoreMock.Verify(store => store.RegisterCustomerAsync(mappedUser), Times.Once);
-            _roleManagerMock.Verify(r => r.AddUserToRoleAsync(mappedUser, "User"), Times.Never);
-            _roleManagerMock.Verify(r => r.AddUserToRoleAsync(mappedUser, "Admin"), Times.Never);
+            _confirmationStoreMock.Verify(store => store.RegisterCustomerAsync(NewUserFor(createUser)), Times.Once);
+            _roleManagerMock.Verify(r => r.AddUserToRoleAsync(It.IsAny<AppUser>(), "User"), Times.Never);
+            _roleManagerMock.Verify(r => r.AddUserToRoleAsync(It.IsAny<AppUser>(), "Admin"), Times.Never);
             _userManagerMock.Verify(u => u.GetAllUsersAsync(), Times.Never);
             _emailServiceMock.Verify(e => e.SendEmailAsync(createUser.Email, "Confirm your email", It.IsAny<string>()), Times.Never);
             _userManagerMock.Verify(u => u.ConfirmEmailAsync(It.IsAny<AppUser>(), It.IsAny<string>()), Times.Never);
@@ -262,14 +274,12 @@ namespace BlazorShop.Tests.Application.Services.Authentication
         {
             // Arrange
             var createUser = new CreateUser { Email = "test@example.com", Password = "Password123", ConfirmPassword = "Password123", FullName = "Test User" };
-            var mappedUser = new AppUser { Email = createUser.Email, PasswordHash = createUser.Password };
 
             _validationServiceMock
                 .Setup(v => v.ValidateAsync(createUser, _createUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(createUser)).Returns(mappedUser);
-            _userManagerMock.Setup(u => u.CreateUserAsync(mappedUser)).ReturnsAsync(false);
-            _confirmationStoreMock.Setup(store => store.RegisterCustomerAsync(mappedUser)).ReturnsAsync(RegistrationCommitResult.Duplicate);
+            _userManagerMock.Setup(u => u.CreateUserAsync(NewUserFor(createUser))).ReturnsAsync(false);
+            _confirmationStoreMock.Setup(store => store.RegisterCustomerAsync(NewUserFor(createUser))).ReturnsAsync(RegistrationCommitResult.Duplicate);
 
             // Act
             var result = await _authenticationService.CreateUser(createUser);
@@ -289,15 +299,14 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _validationServiceMock
                 .Setup(v => v.ValidateAsync(createUser, _createUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(createUser)).Returns(mappedUser);
-            _userManagerMock.Setup(u => u.CreateUserAsync(mappedUser)).ReturnsAsync(true);
+            _userManagerMock.Setup(u => u.CreateUserAsync(NewUserFor(createUser))).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(createUser.Email)).ReturnsAsync(mappedUser);
             _roleManagerMock.Setup(r => r.AddUserToRoleAsync(mappedUser, "User")).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GenerateEmailConfirmationTokenAsync(mappedUser)).ReturnsAsync("confirmation-token");
             _emailServiceMock.Setup(e => e.SendEmailAsync(createUser.Email, It.IsAny<string>(), It.IsAny<string>()))
                 .ThrowsAsync(new Exception("Email service error"));
             _userManagerMock.Setup(u => u.RemoveUserByEmail(createUser.Email)).ReturnsAsync(1);
-            _confirmationStoreMock.Setup(store => store.RegisterCustomerAsync(mappedUser)).ReturnsAsync(RegistrationCommitResult.Unavailable);
+            _confirmationStoreMock.Setup(store => store.RegisterCustomerAsync(NewUserFor(createUser))).ReturnsAsync(RegistrationCommitResult.Unavailable);
 
             // Act
             var result = await _authenticationService.CreateUser(createUser);
@@ -320,8 +329,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _validationServiceMock
                 .Setup(v => v.ValidateAsync(createUser, _createUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(createUser)).Returns(mappedUser);
-            _userManagerMock.Setup(u => u.CreateUserAsync(mappedUser)).ReturnsAsync(true);
+            _userManagerMock.Setup(u => u.CreateUserAsync(NewUserFor(createUser))).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(createUser.Email)).ReturnsAsync(mappedUser);
             _roleManagerMock.Setup(r => r.AddUserToRoleAsync(mappedUser, "User")).ReturnsAsync(false);
             _userManagerMock.Setup(u => u.RemoveUserByEmail(createUser.Email)).ReturnsAsync(0);
@@ -370,8 +378,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _validationServiceMock
                 .Setup(v => v.ValidateAsync(createUser, _createUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(createUser)).Returns(mappedUser);
-            _userManagerMock.Setup(u => u.CreateUserAsync(mappedUser)).ReturnsAsync(true);
+            _userManagerMock.Setup(u => u.CreateUserAsync(NewUserFor(createUser))).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(createUser.Email)).ReturnsAsync(mappedUser);
             _roleManagerMock.Setup(r => r.AddUserToRoleAsync(mappedUser, "User")).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GenerateEmailConfirmationTokenAsync(mappedUser)).ReturnsAsync("confirmation-token");
@@ -404,8 +411,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _validationServiceMock
                 .Setup(v => v.ValidateAsync(createUser, _createUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(createUser)).Returns(mappedUser);
-            _userManagerMock.Setup(u => u.CreateUserAsync(mappedUser)).ReturnsAsync(true);
+            _userManagerMock.Setup(u => u.CreateUserAsync(NewUserFor(createUser))).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(createUser.Email)).ReturnsAsync(mappedUser);
             _roleManagerMock.Setup(r => r.AddUserToRoleAsync(mappedUser, "User")).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GenerateEmailConfirmationTokenAsync(mappedUser)).ReturnsAsync("confirmation-token");
@@ -436,8 +442,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _validationServiceMock
                 .Setup(v => v.ValidateAsync(createUser, _createUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-            _mapperMock.Setup(m => m.Map<AppUser>(createUser)).Returns(mappedUser);
-            _userManagerMock.Setup(u => u.CreateUserAsync(mappedUser)).ReturnsAsync(true);
+            _userManagerMock.Setup(u => u.CreateUserAsync(NewUserFor(createUser))).ReturnsAsync(true);
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(createUser.Email)).ReturnsAsync(mappedUser);
             _roleManagerMock.Setup(r => r.AddUserToRoleAsync(mappedUser, "User")).ReturnsAsync(false);
             _userManagerMock.Setup(u => u.RemoveUserByEmail(createUser.Email)).ReturnsAsync(1);
@@ -475,12 +480,8 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 .Setup(v => v.ValidateAsync(loginUser, this._loginUserValidatorMock.Object))
                 .ReturnsAsync(validationResult);
 
-            _mapperMock
-                .Setup(m => m.Map<AppUser>(loginUser))
-                .Returns(appUser);
-
             _userManagerMock
-                .Setup(u => u.LoginUserAsync(appUser))
+                .Setup(u => u.LoginUserAsync(CredentialsOf(loginUser)))
                 .ReturnsAsync(new UserLoginResult(true));
 
             _userManagerMock
@@ -548,10 +549,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 .Setup(v => v.ValidateAsync(user, _loginUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
 
-            _mapperMock
-                .Setup(m => m.Map<AppUser>(It.IsAny<LoginUser>()))
-                .Returns(appUser);
-
             _userManagerMock
                 .Setup(u => u.GetUserByEmailAsync(user.Email))
                 .ReturnsAsync(appUser);
@@ -580,10 +577,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 .Setup(v => v.ValidateAsync(user, _loginUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
 
-            _mapperMock
-                .Setup(m => m.Map<AppUser>(It.IsAny<LoginUser>()))
-                .Returns(appUser);
-
             _userManagerMock
                 .Setup(u => u.GetUserByEmailAsync(user.Email))
                 .ReturnsAsync(appUser);
@@ -611,10 +604,6 @@ namespace BlazorShop.Tests.Application.Services.Authentication
             _validationServiceMock
                 .Setup(v => v.ValidateAsync(user, _loginUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
-
-            _mapperMock
-                .Setup(m => m.Map<AppUser>(It.IsAny<LoginUser>()))
-                .Returns(appUser);
 
             _userManagerMock.Setup(u => u.GetUserByEmailAsync(user.Email)).ReturnsAsync(appUser);
             _userManagerMock.Setup(u => u.LoginUserAsync(It.IsAny<AppUser>())).ReturnsAsync(new UserLoginResult(false, false, true));
@@ -658,16 +647,12 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 .Setup(v => v.ValidateAsync(loginUser, this._loginUserValidatorMock.Object))
                 .ReturnsAsync(new ServiceResponse { Success = true });
 
-            _mapperMock
-                .Setup(m => m.Map<AppUser>(loginUser))
-                .Returns(appUser);
-
             _userManagerMock
                 .Setup(u => u.GetUserByEmailAsync(loginUser.Email))
                 .ReturnsAsync(appUser);
 
             _userManagerMock
-                .Setup(u => u.LoginUserAsync(appUser))
+                .Setup(u => u.LoginUserAsync(CredentialsOf(loginUser)))
                 .ReturnsAsync(new UserLoginResult(true));
 
             _userManagerMock
@@ -1022,7 +1007,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
         {
             _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
                 .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
-            _userManagerMock.Setup(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000"))
+            _userManagerMock.Setup(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000", null))
                 .ReturnsAsync(true);
 
             var result = await _authenticationService.UpdateProfile(
@@ -1030,7 +1015,7 @@ namespace BlazorShop.Tests.Application.Services.Authentication
                 new UpdateProfile { FullName = "New Name", Email = email, PhoneNumber = "+359888000000" });
 
             Assert.True(result.Success, result.Message);
-            _userManagerMock.Verify(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000"), Times.Once);
+            _userManagerMock.Verify(u => u.UpdateUserAsync("user-1", "New Name", "+359888000000", null), Times.Once);
         }
 
         [Fact]
@@ -1045,7 +1030,74 @@ namespace BlazorShop.Tests.Application.Services.Authentication
 
             Assert.False(result.Success);
             Assert.Equal("Use Change email to change your email address.", result.Message);
-            _userManagerMock.Verify(u => u.UpdateUserAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()), Times.Never);
+            _userManagerMock.Verify(u => u.UpdateUserAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DefaultShippingAddress?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task UpdateProfile_SavesTheTrimmedDefaultAddress_AndClearsBlankFields()
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
+                .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
+            DefaultShippingAddress? saved = null;
+            _userManagerMock.Setup(u => u.UpdateUserAsync("user-1", "New Name", null, It.IsAny<DefaultShippingAddress?>()))
+                .Callback((string _, string _, string? _, DefaultShippingAddress? address) => saved = address)
+                .ReturnsAsync(true);
+
+            var result = await _authenticationService.UpdateProfile("user-1", new UpdateProfile
+            {
+                FullName = "New Name",
+                DefaultShippingAddress = new DefaultShippingAddress
+                {
+                    AddressLine1 = "  10 Test Street ",
+                    AddressLine2 = "   ",
+                    City = " Sofia",
+                    PostalCode = "1000 ",
+                    Country = "Bulgaria",
+                },
+            });
+
+            Assert.True(result.Success, result.Message);
+            Assert.Equal(
+                new DefaultShippingAddress { AddressLine1 = "10 Test Street", City = "Sofia", PostalCode = "1000", Country = "Bulgaria" },
+                saved);
+        }
+
+        [Fact]
+        public async Task UpdateProfile_RejectsAnOverlongDefaultAddress_WithoutUpdatingAnything()
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1"))
+                .ReturnsAsync(new AppUser { Id = "user-1", Email = "customer@example.com" });
+
+            var result = await _authenticationService.UpdateProfile("user-1", new UpdateProfile
+            {
+                FullName = "New Name",
+                DefaultShippingAddress = new DefaultShippingAddress { City = new string('c', OrderConstraints.ShippingCityMaxLength + 1) },
+            });
+
+            Assert.False(result.Success);
+            Assert.Contains("City must be 100 characters or fewer.", result.Message);
+            _userManagerMock.Verify(u => u.UpdateUserAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<DefaultShippingAddress?>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task GetProfile_ReturnsTheSavedContactAndAddress_AndNullForAMissingUser()
+        {
+            _userManagerMock.Setup(u => u.GetUserByIdAsync("user-1")).ReturnsAsync(new AppUser
+            {
+                Id = "user-1",
+                FullName = "Customer",
+                Email = "customer@example.com",
+                PhoneNumber = "+359888000000",
+                ShippingAddressLine1 = "10 Test Street",
+                ShippingCity = "Sofia",
+            });
+
+            var profile = await _authenticationService.GetProfile("user-1");
+
+            Assert.NotNull(profile);
+            Assert.Equal(("Customer", "customer@example.com", "+359888000000"), (profile.FullName, profile.Email, profile.PhoneNumber));
+            Assert.Equal(new DefaultShippingAddress { AddressLine1 = "10 Test Street", City = "Sofia" }, profile.DefaultShippingAddress);
+            Assert.Null(await _authenticationService.GetProfile("missing"));
         }
     }
 }

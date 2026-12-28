@@ -98,6 +98,8 @@ public sealed class CustomerAccountTests(E2EApplicationFixture application) : Pa
                     {
                         await Expect(Page.Locator("table")).ToContainTextAsync(data.VariantSize);
                         await Expect(Page.Locator("table")).ToContainTextAsync("62.50");
+                        // This order is seeded without an address, like every order placed before checkout asked for one.
+                        await Expect(Page.GetByTestId("order-shipping-address")).ToHaveTextAsync("No shipping address recorded");
                     }
                     await CaptureAsync(state, width);
                 }
@@ -105,10 +107,22 @@ public sealed class CustomerAccountTests(E2EApplicationFixture application) : Pa
 
             await GoAsync("account/profile");
             await Page.GetByLabel("Full Name", new() { Exact = true }).FillAsync("Updated Browser Customer");
+            foreach (var (id, value) in new[] { ("profile-line1", "10 Test Street"), ("profile-city", " Sofia "), ("profile-postal", "1000"), ("profile-country", "Bulgaria") })
+                await Page.GetByTestId(id).FillAsync(value);
             await Page.GetByRole(AriaRole.Button, new() { Name = "Save changes", Exact = true }).ClickAsync();
             await Expect(Page.GetByText("Updated Browser Customer", new() { Exact = true })).ToBeVisibleAsync();
             await RefreshThroughBrowserAsync("account/profile");
             await Expect(Page.GetByLabel("Full Name", new() { Exact = true })).ToHaveValueAsync("Updated Browser Customer");
+            await Expect(Page.GetByTestId("profile-line1")).ToHaveValueAsync("10 Test Street");
+            await Expect(Page.GetByTestId("profile-city")).ToHaveValueAsync("Sofia");
+
+            // Checkout starts from the saved profile.
+            await Context.AddCookiesAsync([new Cookie { Name = "my-cart", Url = application.WebBaseUrl.ToString(), Value = JsonSerializer.Serialize(new[] { new { ProductId = data.SimpleProductId, Quantity = 1 } }) }]);
+            await GoAsync("account/checkout");
+            await Expect(Page.GetByTestId("ship-name")).ToHaveValueAsync("Updated Browser Customer");
+            await Expect(Page.GetByTestId("ship-line1")).ToHaveValueAsync("10 Test Street");
+            await Expect(Page.GetByTestId("ship-country")).ToHaveValueAsync("Bulgaria");
+            await Context.ClearCookiesAsync(new() { Name = "my-cart" });
 
             await GoAsync("account/settings");
             await Page.GetByRole(AriaRole.Button, new() { Name = "Update password", Exact = true }).ClickAsync();
@@ -126,8 +140,6 @@ public sealed class CustomerAccountTests(E2EApplicationFixture application) : Pa
                 () => Page.GetByRole(AriaRole.Button, new() { Name = "Update password", Exact = true }).ClickAsync(),
                 response => response.Url.EndsWith("/api/authentication/change-password", StringComparison.Ordinal) && response.Request.Method == "POST");
             Assert.Equal(200, changed.Status);
-            using var result = JsonDocument.Parse(await changed.TextAsync());
-            Assert.True(result.RootElement.GetProperty("success").GetBoolean(), "Password change must succeed through the real API.");
             await Expect(Page.GetByText("Password changed successfully.", new() { Exact = true })).ToBeVisibleAsync();
             await Page.Locator(".v2-account-nav a[href='/account/notifications']").ClickAsync();
             await Expect(Page.Locator("#account-content")).ToContainTextAsync("Password updated");

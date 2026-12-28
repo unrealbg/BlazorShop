@@ -10,5 +10,8 @@
 
         [Required]
         public required IEnumerable<CartLineRequest> Carts { get; set; }
+
+        /// <summary>Required for every new checkout; CheckoutValidator reports what is missing.</summary>
+        public ShippingAddressDto? ShippingAddress { get; set; }
     }
 }

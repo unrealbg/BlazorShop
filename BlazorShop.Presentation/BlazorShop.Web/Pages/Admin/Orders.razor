@@ -82,8 +82,9 @@
                         <button class="bs-subtle-action-link" @onclick="() => OpenTrackDialog(o)">Edit</button>
                       </div>
                     </div>
+                    <div class="px-3 pt-3 text-sm"><ShippingAddressView Address="o.ShippingAddressDetails" Compact="true" /></div>
                     <div class="p-3 overflow-x-auto">
-                      <table role="table" class="bs-table-wide min-w-full table-fixed text-xs">
+                      <table role="table" class="order-lines bs-table-wide min-w-full table-fixed text-xs">
                         <colgroup>
                           <col class="w-[56%] sm:w-[52%]" />
                           <col class="w-[10%] sm:w-[8%]" />
@@ -115,7 +116,7 @@
                               <td data-label="Unit" class="px-2 py-1">@o.Currency @l.UnitPrice.ToString("F2")</td>
                               <td data-label="Total" class="px-2 py-1">@o.Currency @l.LineTotal.ToString("F2")</td>
                               <td data-label="Tracking" class="px-2 py-1">
-                                <div class="flex items-center gap-2">
+                                <div class="order-line-tracking flex items-center gap-2">
                                   @if (SafeHref.ForExternalUrl(o.TrackingUrl) is { } trackingHref)
                                   {
                                     <Tooltip Text="@trackingHref">
@@ -221,6 +222,10 @@
           <div class="mt-1 text-slate-600">@_detailsOrder.ShippingCarrier @_detailsOrder.TrackingNumber</div>
           <div class="mt-1 break-all text-slate-500">@_detailsOrder.TrackingUrl</div>
         </section>
+        <section class="bs-panel-soft p-4 lg:col-span-2" aria-label="Shipping address">
+          <div class="v2-label">Shipping address</div>
+          <ShippingAddressView Address="_detailsOrder.ShippingAddressDetails" />
+        </section>
       </div>
       <div class="bs-table-shell mt-4 overflow-x-auto">
         <table role="table" class="bs-table-compact min-w-full text-sm">
@@ -244,13 +249,7 @@
           </tbody>
         </table>
       </div>
-      <div class="mt-4 grid grid-cols-2 gap-2 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 sm:grid-cols-5">
-        <div>Subtotal: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.SubtotalAmount.ToString("F2")</span></div>
-        <div>Discount: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.DiscountAmount.ToString("F2")</span></div>
-        <div>Shipping: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.ShippingAmount.ToString("F2")</span></div>
-        <div>Tax: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.TaxAmount.ToString("F2")</span></div>
-        <div class="font-semibold">Total: <span class="obs-num">@_detailsOrder.Currency @_detailsOrder.TotalAmount.ToString("F2")</span></div>
-      </div>
+      <OrderTotals Order="_detailsOrder" />
       <div class="mt-4 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">@(!string.IsNullOrWhiteSpace(_detailsOrder.AdminNote) ? _detailsOrder.AdminNote : "No admin note.")</div>
       @if (CanCancel(_detailsOrder))
       {

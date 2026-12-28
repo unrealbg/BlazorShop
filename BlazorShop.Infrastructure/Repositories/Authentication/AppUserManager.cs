@@ -139,7 +139,11 @@ namespace BlazorShop.Infrastructure.Repositories.Authentication
             return result.Succeeded;
         }
 
-        public async Task<bool> UpdateUserAsync(string userId, string fullName, string? phoneNumber)
+        public async Task<bool> UpdateUserAsync(
+            string userId,
+            string fullName,
+            string? phoneNumber,
+            DefaultShippingAddress? defaultShippingAddress)
         {
             var user = await _userManager.FindByIdAsync(userId);
             if (user is null)
@@ -149,6 +153,14 @@ namespace BlazorShop.Infrastructure.Repositories.Authentication
 
             user.FullName = fullName;
             user.PhoneNumber = phoneNumber;
+            if (defaultShippingAddress is not null)
+            {
+                user.ShippingAddressLine1 = defaultShippingAddress.AddressLine1;
+                user.ShippingAddressLine2 = defaultShippingAddress.AddressLine2;
+                user.ShippingCity = defaultShippingAddress.City;
+                user.ShippingPostalCode = defaultShippingAddress.PostalCode;
+                user.ShippingCountry = defaultShippingAddress.Country;
+            }
 
             var result = await _userManager.UpdateAsync(user);
             return result.Succeeded;

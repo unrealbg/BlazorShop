@@ -1,5 +1,6 @@
 namespace BlazorShop.Infrastructure.Data.Configurations
 {
+    using BlazorShop.Domain.Constants;
     using BlazorShop.Domain.Entities.Payment;
 
     using Microsoft.EntityFrameworkCore;
@@ -45,6 +46,14 @@ namespace BlazorShop.Infrastructure.Data.Configurations
             builder.Property(order => order.CustomerEmailSnapshot).HasMaxLength(256);
             builder.Property(order => order.ShippingAddressSnapshot).HasMaxLength(2000);
             builder.Property(order => order.BillingAddressSnapshot).HasMaxLength(2000);
+            builder.Property(order => order.ShippingRecipientName).HasMaxLength(OrderConstraints.ShippingRecipientNameMaxLength);
+            builder.Property(order => order.ShippingPhone).HasMaxLength(OrderConstraints.ShippingPhoneMaxLength);
+            builder.Property(order => order.ShippingAddressLine1).HasMaxLength(OrderConstraints.ShippingAddressLineMaxLength);
+            builder.Property(order => order.ShippingAddressLine2).HasMaxLength(OrderConstraints.ShippingAddressLineMaxLength);
+            builder.Property(order => order.ShippingCity).HasMaxLength(OrderConstraints.ShippingCityMaxLength);
+            builder.Property(order => order.ShippingPostalCode).HasMaxLength(OrderConstraints.ShippingPostalCodeMaxLength);
+            builder.Property(order => order.ShippingCountry).HasMaxLength(OrderConstraints.ShippingCountryMaxLength);
+            builder.Property(order => order.ShippingNotes).HasMaxLength(OrderConstraints.ShippingNotesMaxLength);
             builder.Property(order => order.Version).IsRowVersion();
 
             builder.HasIndex(order => new { order.OrderStatus, order.CreatedOn });

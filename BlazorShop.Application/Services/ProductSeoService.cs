@@ -2,12 +2,11 @@ namespace BlazorShop.Application.Services
 {
     using System.Text.Json;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Seo;
     using BlazorShop.Application.Exceptions;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Validations;
@@ -20,7 +19,6 @@ namespace BlazorShop.Application.Services
     {
         private readonly IGenericRepository<Product> _productRepository;
         private readonly IProductReadRepository _productReadRepository;
-        private readonly IMapper _mapper;
         private readonly ISlugService _slugService;
         private readonly IApplicationTransactionManager _transactionManager;
         private readonly ISeoRedirectAutomationService _seoRedirectAutomationService;
@@ -31,7 +29,6 @@ namespace BlazorShop.Application.Services
         public ProductSeoService(
             IGenericRepository<Product> productRepository,
             IProductReadRepository productReadRepository,
-            IMapper mapper,
             ISlugService slugService,
             IApplicationTransactionManager transactionManager,
             ISeoRedirectAutomationService seoRedirectAutomationService,
@@ -41,7 +38,6 @@ namespace BlazorShop.Application.Services
         {
             _productRepository = productRepository;
             _productReadRepository = productReadRepository;
-            _mapper = mapper;
             _slugService = slugService;
             _transactionManager = transactionManager;
             _seoRedirectAutomationService = seoRedirectAutomationService;
@@ -64,7 +60,7 @@ namespace BlazorShop.Application.Services
                 return NotFound("Product not found.");
             }
 
-            return Success(_mapper.Map<ProductSeoDto>(product), product.Id, "Product SEO retrieved successfully.");
+            return Success(product.ToProductSeoDto(), product.Id, "Product SEO retrieved successfully.");
         }
 
         public async Task<ServiceResponse<ProductSeoDto>> UpdateAsync(Guid productId, UpdateProductSeoDto request)
@@ -115,7 +111,7 @@ namespace BlazorShop.Application.Services
                 {
                     await EnsureRedirectAsync(oldPublicPath, newPublicPath);
 
-                    _mapper.Map(normalizedRequest, product);
+                    normalizedRequest.ApplyTo(product);
 
                     if (product.IsPublished)
                     {
@@ -134,7 +130,7 @@ namespace BlazorShop.Application.Services
                     }
 
                     await LogAsync(product.Id, "Product SEO updated.", normalizedRequest);
-                    return Success(_mapper.Map<ProductSeoDto>(product), product.Id, "Product SEO updated successfully.");
+                    return Success(product.ToProductSeoDto(), product.Id, "Product SEO updated successfully.");
                 });
             }
             catch (ServiceResponseException exception)

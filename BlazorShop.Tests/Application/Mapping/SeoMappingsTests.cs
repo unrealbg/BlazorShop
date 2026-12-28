@@ -1,29 +1,13 @@
 namespace BlazorShop.Tests.Application.Mapping
 {
-    using AutoMapper;
-
-    using BlazorShop.Application.DTOs.Category;
     using BlazorShop.Application.DTOs.Seo;
     using BlazorShop.Application.Mapping;
     using BlazorShop.Domain.Entities;
 
-    using Microsoft.Extensions.Logging;
-
     using Xunit;
 
-    public class SeoMappingConfigTests
+    public class SeoMappingsTests
     {
-        private readonly IMapper _mapper;
-        private readonly ILoggerFactory _loggerFactory;
-
-        public SeoMappingConfigTests()
-        {
-            this._loggerFactory = LoggerFactory.Create(_ => { });
-
-            var configuration = new MapperConfiguration(cfg => cfg.AddProfile<MappingConfig>(), this._loggerFactory);
-            this._mapper = configuration.CreateMapper();
-        }
-
         [Fact]
         public void Map_ProductToProductSeoDto_MapsSeoFields()
         {
@@ -44,7 +28,7 @@ namespace BlazorShop.Tests.Application.Mapping
                 PublishedOn = new DateTime(2026, 4, 18, 0, 0, 0, DateTimeKind.Utc),
             };
 
-            var result = this._mapper.Map<ProductSeoDto>(product);
+            var result = product.ToProductSeoDto();
 
             Assert.Equal(product.Id, result.ProductId);
             Assert.Equal(product.Slug, result.Slug);
@@ -88,7 +72,7 @@ namespace BlazorShop.Tests.Application.Mapping
                 PublishedOn = new DateTime(2026, 4, 18, 0, 0, 0, DateTimeKind.Utc),
             };
 
-            this._mapper.Map(update, entity);
+            update.ApplyTo(entity);
 
             Assert.Equal("Running Shoes", entity.Name);
             Assert.Equal("Catalog description", entity.Description);
@@ -119,7 +103,7 @@ namespace BlazorShop.Tests.Application.Mapping
                 IsPublished = true,
             };
 
-            var result = this._mapper.Map<GetCategory>(category);
+            var result = category.ToGetCategory();
 
             Assert.Equal(category.MetaTitle, result.MetaTitle);
             Assert.Equal(category.MetaDescription, result.MetaDescription);
@@ -149,7 +133,7 @@ namespace BlazorShop.Tests.Application.Mapping
                 IsPublished = false,
             };
 
-            var result = this._mapper.Map<GetCategory>(category);
+            var result = category.ToGetCategory();
 
             Assert.Null(result.MetaTitle);
             Assert.Null(result.MetaDescription);

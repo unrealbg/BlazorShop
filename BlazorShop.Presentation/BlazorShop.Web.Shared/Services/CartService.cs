@@ -1,5 +1,6 @@
 ﻿namespace BlazorShop.Web.Shared.Services
 {
+    using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Web.Shared.Helper.Contracts;
     using BlazorShop.Web.Shared.Models;
     using BlazorShop.Web.Shared.Models.Payment;
@@ -46,5 +47,17 @@
             return response;
         }
 
+        public async Task<QueryResult<ShippingPolicy>> GetShippingPolicyAsync()
+        {
+            var result = await _apiCallHelper.ApiCallTypeCall<Unit>(new ApiCall
+            {
+                Client = await _httpClientHelper.GetPrivateClientAsync(),
+                Route = Constant.Cart.ShippingPolicy,
+                Type = Constant.ApiCallType.Get,
+            });
+            return await _apiCallHelper.GetQueryResult<ShippingPolicy>(
+                result,
+                "We couldn't load the shipping cost right now. Please try again.");
+        }
     }
 }

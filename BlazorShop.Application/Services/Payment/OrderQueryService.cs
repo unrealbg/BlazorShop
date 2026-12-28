@@ -26,6 +26,7 @@ namespace BlazorShop.Application.Services.Payment
             var result = new List<GetOrder>();
             foreach (var o in orders)
             {
+                // Customer view: AdminNote and RequiresPaymentAttention are internal and must stay unset.
                 result.Add(new GetOrder
                 {
                     Id = o.Id,
@@ -35,7 +36,7 @@ namespace BlazorShop.Application.Services.Payment
                     PaymentMethod = o.PaymentMethod.ToString(),
                     FulfillmentStatus = o.FulfillmentStatus.ToString(),
                     TotalAmount = o.TotalAmount,
-                    SubtotalAmount = o.SubtotalAmount,
+                    SubtotalAmount = OrderAmounts.Subtotal(o),
                     DiscountAmount = o.DiscountAmount,
                     ShippingAmount = o.ShippingAmount,
                     TaxAmount = o.TaxAmount,
@@ -50,8 +51,8 @@ namespace BlazorShop.Application.Services.Payment
                     CustomerName = o.CustomerNameSnapshot,
                     CustomerEmail = o.CustomerEmailSnapshot,
                     ShippingAddress = o.ShippingAddressSnapshot,
+                    ShippingAddressDetails = OrderShippingAddress.Read(o),
                     BillingAddress = o.BillingAddressSnapshot,
-                    AdminNote = o.AdminNote,
                     Version = o.Version,
                     Lines = o.Lines.Select(MapLine),
                 });

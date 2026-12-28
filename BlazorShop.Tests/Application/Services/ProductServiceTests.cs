@@ -1,7 +1,5 @@
 ﻿namespace BlazorShop.Tests.Application.Services
 {
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs.Product;
     using BlazorShop.Application.Services;
     using BlazorShop.Domain.Contracts;
@@ -16,7 +14,6 @@
         private readonly Mock<IProductReadRepository> _mockProductReadRepository;
         private readonly Mock<IGenericRepository<Product>> _mockProductRepository;
         private readonly Mock<IProductInventoryTopologyRepository> _mockInventoryTopologyRepository;
-        private readonly Mock<IMapper> _mockMapper;
         private readonly ProductService _productService;
 
         public ProductServiceTests()
@@ -25,14 +22,12 @@
             this._mockProductReadRepository = new Mock<IProductReadRepository>();
             this._mockProductRepository = new Mock<IGenericRepository<Product>>();
             this._mockInventoryTopologyRepository = new Mock<IProductInventoryTopologyRepository>();
-            this._mockMapper = new Mock<IMapper>();
 
             // Create service
             this._productService = new ProductService(
                 this._mockProductReadRepository.Object,
                 this._mockProductRepository.Object,
-                this._mockInventoryTopologyRepository.Object,
-                this._mockMapper.Object);
+                this._mockInventoryTopologyRepository.Object);
         }
 
         [Fact]
@@ -47,25 +42,22 @@
 
             var mappedProducts = new List<GetProduct>
             {
-                new GetProduct { Id = products[0].Id, Name = "Product1" },
-                new GetProduct { Id = products[1].Id, Name = "Product2" }
+                new GetProduct { Id = products[0].Id, Name = "Product1", CreatedOn = products[0].CreatedOn },
+                new GetProduct { Id = products[1].Id, Name = "Product2", CreatedOn = products[1].CreatedOn }
             };
 
             // Moq config
             this._mockProductReadRepository.Setup(repo => repo.GetCatalogProductsAsync())
                                        .ReturnsAsync(products);
 
-            this._mockMapper.Setup(mapper => mapper.Map<IEnumerable<GetProduct>>(products))
-                       .Returns(mappedProducts);
 
             // Act
             var result = await this._productService.GetAllAsync();
 
             // Assert
             Assert.NotNull(result);
-            Assert.Equal(mappedProducts, result);
+            Assert.Equivalent(mappedProducts, result, strict: true);
             this._mockProductReadRepository.Verify(repo => repo.GetCatalogProductsAsync(), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map<IEnumerable<GetProduct>>(products), Times.Once);
         }
 
         [Fact]
@@ -77,8 +69,6 @@
             this._mockProductReadRepository.Setup(repo => repo.GetCatalogProductsAsync())
                                        .ReturnsAsync(products);
 
-            this._mockMapper.Setup(mapper => mapper.Map<IEnumerable<GetProduct>>(products))
-                       .Returns(new List<GetProduct>());
 
             // Act
             var result = await this._productService.GetAllAsync();
@@ -87,7 +77,6 @@
             Assert.NotNull(result);
             Assert.Empty(result);
             this._mockProductReadRepository.Verify(repo => repo.GetCatalogProductsAsync(), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map<IEnumerable<GetProduct>>(products), Times.Once);
         }
 
         [Fact]
@@ -96,20 +85,17 @@
             // Arrange
             var productId = Guid.NewGuid();
             var product = new Product { Id = productId, Name = "Product1" };
-            var mappedProduct = new GetProduct { Id = productId, Name = "Product1" };
+            var mappedProduct = new GetProduct { Id = productId, Name = "Product1", CreatedOn = product.CreatedOn };
             this._mockProductReadRepository.Setup(repo => repo.GetProductDetailsByIdAsync(productId))
                                        .ReturnsAsync(product);
-            this._mockMapper.Setup(mapper => mapper.Map<GetProduct>(product))
-                       .Returns(mappedProduct);
 
             // Act
             var result = await this._productService.GetByIdAsync(productId);
 
             // Assert
             Assert.NotNull(result);
-            Assert.Equal(mappedProduct, result);
+            Assert.Equivalent(mappedProduct, result, strict: true);
             this._mockProductReadRepository.Verify(repo => repo.GetProductDetailsByIdAsync(productId), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map<GetProduct>(product), Times.Once);
         }
 
         [Fact]
@@ -126,7 +112,6 @@
             // Assert
             Assert.Null(result);
             this._mockProductReadRepository.Verify(repo => repo.GetProductDetailsByIdAsync(productId), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map<GetProduct>(It.IsAny<Product>()), Times.Never);
         }
 
         [Fact]
@@ -165,26 +150,16 @@
                 PageSize = 2,
                 TotalCount = 5,
             };
-            var mappedItems = new List<GetCatalogProduct>
-            {
-                new GetCatalogProduct { Id = catalogItems[0].Id, Name = "Catalog Product 1", HasVariants = true },
-                new GetCatalogProduct { Id = catalogItems[1].Id, Name = "Catalog Product 2", HasVariants = false },
-            };
-
             this._mockProductReadRepository
                 .Setup(repo => repo.GetCatalogPageAsync(query))
                 .ReturnsAsync(pagedCatalog);
-            this._mockMapper
-                .Setup(mapper => mapper.Map<IReadOnlyList<GetCatalogProduct>>(catalogItems))
-                .Returns(mappedItems);
 
             var result = await this._productService.GetCatalogPageAsync(query);
 
             Assert.Equal(5, result.TotalCount);
             Assert.Equal(2, result.Items.Count);
-            Assert.Equal(mappedItems, result.Items);
+            Assert.Equivalent(catalogItems, result.Items, strict: true);
             this._mockProductReadRepository.Verify(repo => repo.GetCatalogPageAsync(query), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map<IReadOnlyList<GetCatalogProduct>>(catalogItems), Times.Once);
         }
 
 
@@ -193,10 +168,9 @@
         {
             // Arrange
             var product = new CreateProduct { Name = "Product1", Quantity = 8 };
-            var mappedProduct = new Product { Name = "Product1", Quantity = 8 };
-            this._mockMapper.Setup(mapper => mapper.Map<Product>(product))
-                       .Returns(mappedProduct);
-            this._mockProductRepository.Setup(repo => repo.AddAsync(mappedProduct))
+            Product? added = null;
+            this._mockProductRepository.Setup(repo => repo.AddAsync(It.IsAny<Product>()))
+                                  .Callback<Product>(entity => added = entity)
                                   .ReturnsAsync(1);
 
             // Act
@@ -206,9 +180,10 @@
             Assert.NotNull(result);
             Assert.True(result.Success);
             Assert.Equal("Product added successfully", result.Message);
-            Assert.Equal(0, mappedProduct.Quantity);
-            this._mockMapper.Verify(mapper => mapper.Map<Product>(product), Times.Once);
-            this._mockProductRepository.Verify(repo => repo.AddAsync(mappedProduct), Times.Once);
+            Assert.NotNull(added);
+            Assert.Equal("Product1", added.Name);
+            Assert.Equal(0, added.Quantity);
+            this._mockProductRepository.Verify(repo => repo.AddAsync(It.IsAny<Product>()), Times.Once);
         }
 
         [Fact]
@@ -216,10 +191,7 @@
         {
             // Arrange
             var product = new CreateProduct { Name = "Product1" };
-            var mappedProduct = new Product { Name = "Product1" };
-            this._mockMapper.Setup(mapper => mapper.Map<Product>(product))
-                       .Returns(mappedProduct);
-            this._mockProductRepository.Setup(repo => repo.AddAsync(mappedProduct))
+            this._mockProductRepository.Setup(repo => repo.AddAsync(It.Is<Product>(entity => entity.Name == product.Name)))
                                   .ReturnsAsync(0);
 
             // Act
@@ -229,8 +201,7 @@
             Assert.NotNull(result);
             Assert.False(result.Success);
             Assert.Equal("Product not added", result.Message);
-            this._mockMapper.Verify(mapper => mapper.Map<Product>(product), Times.Once);
-            this._mockProductRepository.Verify(repo => repo.AddAsync(mappedProduct), Times.Once);
+            this._mockProductRepository.Verify(repo => repo.AddAsync(It.IsAny<Product>()), Times.Once);
         }
 
         [Fact]
@@ -250,13 +221,6 @@
             };
             this._mockProductRepository.Setup(repo => repo.GetByIdAsync(product.Id))
                 .ReturnsAsync(existingProduct);
-            this._mockMapper.Setup(mapper => mapper.Map(product, existingProduct))
-                .Callback<UpdateProduct, Product>((source, destination) =>
-                {
-                    destination.Name = source.Name;
-                    destination.Quantity = source.Quantity;
-                })
-                .Returns(existingProduct);
             this._mockProductRepository.Setup(repo => repo.UpdateAsync(existingProduct))
                                   .ReturnsAsync(1);
 
@@ -274,7 +238,6 @@
             Assert.True(existingProduct.RobotsFollow);
             Assert.True(existingProduct.IsPublished);
             this._mockProductRepository.Verify(repo => repo.GetByIdAsync(product.Id), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map(product, existingProduct), Times.Once);
             this._mockProductRepository.Verify(repo => repo.UpdateAsync(existingProduct), Times.Once);
         }
 
@@ -286,8 +249,6 @@
             var existingProduct = new Product { Id = product.Id, Name = "Existing Product" };
             this._mockProductRepository.Setup(repo => repo.GetByIdAsync(product.Id))
                 .ReturnsAsync(existingProduct);
-            this._mockMapper.Setup(mapper => mapper.Map(product, existingProduct))
-                .Returns(existingProduct);
             this._mockProductRepository.Setup(repo => repo.UpdateAsync(existingProduct))
                                   .ReturnsAsync(0);
 
@@ -299,7 +260,6 @@
             Assert.False(result.Success);
             Assert.Equal("Product not found", result.Message);
             this._mockProductRepository.Verify(repo => repo.GetByIdAsync(product.Id), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map(product, existingProduct), Times.Once);
             this._mockProductRepository.Verify(repo => repo.UpdateAsync(existingProduct), Times.Once);
         }
 
@@ -319,7 +279,6 @@
             Assert.False(result.Success);
             Assert.Equal("Product not found", result.Message);
             this._mockProductRepository.Verify(repo => repo.GetByIdAsync(product.Id), Times.Once);
-            this._mockMapper.Verify(mapper => mapper.Map(It.IsAny<UpdateProduct>(), It.IsAny<Product>()), Times.Never);
             this._mockProductRepository.Verify(repo => repo.UpdateAsync(It.IsAny<Product>()), Times.Never);
         }
 

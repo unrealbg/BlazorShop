@@ -95,10 +95,18 @@ check_upgraded_sessions() {
 checkout_request() {
     local token="$1" key="$2" quantity="$3" output="$4"
     jq -cn --arg product "$VARIANT_PRODUCT_ID" --arg variant "$VARIANT_ID" --argjson quantity "$quantity" \
-        '{paymentMethodId:"6f2c2a7e-9f9b-4a0d-9f7f-2a1b3c4d5e6f",carts:[{productId:$product,variantId:$variant,quantity:$quantity}]}' |
+        '{paymentMethodId:"6f2c2a7e-9f9b-4a0d-9f7f-2a1b3c4d5e6f",carts:[{productId:$product,variantId:$variant,quantity:$quantity}],
+          shippingAddress:{recipientName:"Rehearsal Customer",phone:"+359 2 000 0000",addressLine1:"10 Rehearsal Street",
+            city:"Sofia",postalCode:"1000",country:"Bulgaria"}}' |
         curl -sS --max-time 30 -o "$output.json" -D "$output.headers" -w '%{http_code}' \
             -H "Authorization: Bearer $token" -H "Idempotency-Key: $key" \
             -H 'Content-Type: application/json' --data-binary @- "$REHEARSAL_WEB_URL/api/cart/checkout"
+}
+
+order_amounts() {
+    scalar postgres "
+        SELECT to_char(\"SubtotalAmount\", 'FM999999990.00'), to_char(\"ShippingAmount\", 'FM999999990.00'), to_char(\"TotalAmount\", 'FM999999990.00')
+        FROM \"Orders\" WHERE \"Id\" = '$1';"
 }
 
 check_upgraded_checkout() {
@@ -116,6 +124,8 @@ check_upgraded_checkout() {
     assert_equal "$VARIANT_ID|REHEARSAL-US10-BLUE|31.25|6" "$(scalar postgres "
         SELECT \"ProductVariantId\", \"SkuSnapshot\", to_char(\"UnitPrice\", 'FM999999990.00'), \"Quantity\"
         FROM \"OrderLines\" WHERE \"OrderId\" = '$order';")" "new order persists purchase snapshot and variant identity"
+    # Default settings after the upgrade: 4.99 per order, free from 100.00. Six units qualify, one does not.
+    assert_equal "187.50|0.00|187.50" "$(order_amounts "$order")" "order above the default threshold ships free"
     assert_equal 1 "$(scalar postgres "SELECT \"Stock\" FROM \"ProductVariants\" WHERE \"Id\" = '$VARIANT_ID';")" \
         "idempotent checkout consumes stock only once"
 
@@ -132,6 +142,8 @@ check_upgraded_checkout() {
                (SELECT COUNT(*) FROM \"OrderLines\" WHERE \"ProductVariantId\" = '$VARIANT_ID'),
                (SELECT COUNT(*) FROM \"InventoryReservations\" WHERE \"ProductVariantId\" = '$VARIANT_ID');")" \
         "overselling check leaves exactly two new orders and reservations and zero stock"
+    order="$(jq -er 'select(.success) | .payload.orderId' "$(grep -lx 200 "$RUNTIME_DIR/stock-a.status" "$RUNTIME_DIR/stock-b.status" | sed 's/status$/json/')")"
+    assert_equal "31.25|4.99|36.24" "$(order_amounts "$order")" "order below the default threshold is charged the standard shipping fee"
 }
 
 check_upgraded_outbox() {

@@ -160,6 +160,7 @@
             services.AddScoped<IOrderRepository, OrderRepository>();
             services.AddScoped<ICheckoutIdempotencyStore, CheckoutIdempotencyStore>();
             services.AddScoped<IPaymentTransactionStore, PaymentTransactionStore>();
+            services.AddScoped<IShippingPolicyProvider, ShippingPolicyProvider>();
             services.AddScoped<IStripePaymentStateTransitionService, StripePaymentStateTransitionService>();
             services.AddScoped<IInventoryReservationService>(serviceProvider =>
                 new InventoryReservationService(

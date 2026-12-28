@@ -3,6 +3,7 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Admin.Settings;
+    using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Infrastructure.Data;
     using BlazorShop.Infrastructure.Services.Admin;
@@ -68,7 +69,9 @@ namespace BlazorShop.Tests.Infrastructure.Services.Admin
                 Options.Create(new EmailSettings()),
                 new TestHostEnvironment(),
                 new HttpContextAccessor(),
-                audit.Object);
+                audit.Object,
+                Options.Create(new CommerceOptions { Currency = "EUR" }),
+                new BlazorShop.Application.Validations.Settings.UpdateShippingSettingsDtoValidator());
         }
 
         private static AppDbContext CreateContext()

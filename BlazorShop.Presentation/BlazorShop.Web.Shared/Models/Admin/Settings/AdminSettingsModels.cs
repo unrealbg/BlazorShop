@@ -1,10 +1,14 @@
 namespace BlazorShop.Web.Shared.Models.Admin.Settings
 {
+    using System.ComponentModel.DataAnnotations;
+
     public class AdminSettingsModel
     {
         public StoreSettingsModel Store { get; set; } = new();
 
         public OrderSettingsModel Orders { get; set; } = new();
+
+        public ShippingSettingsModel Shipping { get; set; } = new();
 
         public NotificationSettingsModel Notifications { get; set; } = new();
 
@@ -54,6 +58,25 @@ namespace BlazorShop.Web.Shared.Models.Admin.Settings
         public bool AutoConfirmPaidOrders { get; set; }
 
         public string OrderReferencePrefix { get; set; } = "BS";
+    }
+
+    public class ShippingSettingsModel
+    {
+        public decimal StandardShippingFee { get; set; }
+
+        public decimal? FreeShippingThreshold { get; set; }
+
+        public string Currency { get; set; } = "EUR";
+    }
+
+    public class UpdateShippingSettings
+    {
+        [Required(ErrorMessage = "Standard shipping fee is required.")]
+        [Range(0d, 1_000d, ErrorMessage = "Enter an amount from 0 to 1,000.")]
+        public decimal? StandardShippingFee { get; set; }
+
+        [Range(0.01d, 1_000_000d, ErrorMessage = "Enter 0.01 to 1,000,000, or leave empty.")]
+        public decimal? FreeShippingThreshold { get; set; }
     }
 
     public class NotificationSettingsModel

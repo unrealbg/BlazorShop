@@ -1,6 +1,7 @@
 namespace BlazorShop.Tests.Infrastructure.PostgreSql;
 
 using BlazorShop.Infrastructure.Data;
+using BlazorShop.Testing;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using static RefreshEligibilityHttpTests;
@@ -17,6 +18,7 @@ public sealed class RefreshTokenFamilyMigrationTests(PostgreSqlFixture database)
     public async Task DisposeAsync()
     {
         await using var db = database.CreateContext();
+        await LaterShippingAddressColumns.RemoveAsync(db);
         await db.Database.MigrateAsync();
     }
 
@@ -25,6 +27,7 @@ public sealed class RefreshTokenFamilyMigrationTests(PostgreSqlFixture database)
     {
         await using var db = database.CreateContext();
         await db.Database.MigrateAsync(Previous);
+        await LaterShippingAddressColumns.AddAsync(db);
         await using var api = await IdentityHttpHost.CreateAsync(database.ConnectionString);
         var user = await api.CreateUserAsync("User");
 

@@ -2,11 +2,10 @@
 {
     using System.Text.Json;
 
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Product;
+    using BlazorShop.Application.Mapping;
     using BlazorShop.Application.Services.Contracts;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Domain.Contracts;
@@ -17,20 +16,17 @@
         private readonly IProductReadRepository _productReadRepository;
         private readonly IGenericRepository<Product> _productRepository;
         private readonly IProductInventoryTopologyRepository _inventoryTopologyRepository;
-        private readonly IMapper _mapper;
         private readonly IAdminAuditService? _auditService;
 
         public ProductService(
             IProductReadRepository productReadRepository,
             IGenericRepository<Product> productRepository,
             IProductInventoryTopologyRepository inventoryTopologyRepository,
-            IMapper mapper,
             IAdminAuditService? auditService = null)
         {
             _productReadRepository = productReadRepository;
             _productRepository = productRepository;
             _inventoryTopologyRepository = inventoryTopologyRepository;
-            _mapper = mapper;
             _auditService = auditService;
         }
 
@@ -38,7 +34,7 @@
         {
             var result = await _productReadRepository.GetCatalogProductsAsync();
 
-            var mappedData = _mapper.Map<IEnumerable<GetProduct>>(result);
+            var mappedData = result.ToGetProducts();
 
             return result.Any() ? mappedData : [];
         }
@@ -46,7 +42,7 @@
         public async Task<PagedResult<GetCatalogProduct>> GetCatalogPageAsync(ProductCatalogQuery query)
         {
             var result = await _productReadRepository.GetCatalogPageAsync(query);
-            var mappedItems = _mapper.Map<IReadOnlyList<GetCatalogProduct>>(result.Items);
+            var mappedItems = result.Items.ToGetCatalogProducts();
 
             return new PagedResult<GetCatalogProduct>
             {
@@ -60,12 +56,12 @@
         public async Task<GetProduct?> GetByIdAsync(Guid id)
         {
             var result = await _productReadRepository.GetProductDetailsByIdAsync(id);
-            return result != null ? _mapper.Map<GetProduct>(result) : null;
+            return result != null ? result.ToGetProduct() : null;
         }
 
         public async Task<ServiceResponse> AddAsync(CreateProduct product)
         {
-            var mappedData = _mapper.Map<Product>(product);
+            var mappedData = product.ToProduct();
             mappedData.Quantity = 0;
             int result = await _productRepository.AddAsync(mappedData);
 
@@ -88,7 +84,7 @@
             }
 
             var currentQuantity = existingProduct.Quantity;
-            _mapper.Map(product, existingProduct);
+            product.ApplyTo(existingProduct);
             existingProduct.Quantity = currentQuantity;
             int result = await _productRepository.UpdateAsync(existingProduct);
 

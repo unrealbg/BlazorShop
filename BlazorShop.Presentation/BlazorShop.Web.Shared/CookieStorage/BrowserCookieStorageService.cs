@@ -17,7 +17,14 @@ namespace BlazorShop.Web.Shared.CookieStorage
             _jsModuleHandler = new JsModuleHandler(jsRuntime, "./js/cookieStorage.js");
         }
 
-        public async Task SetAsync(string name, string value, int days, string path = "/")
+        public Task SetAsync(string name, string value, int days, string path = "/") =>
+            SetCookieAsync(name, value, days, path);
+
+        // The script accepts fractions of a day.
+        public Task SetAsync(string name, string value, TimeSpan lifetime) =>
+            SetCookieAsync(name, value, lifetime.TotalDays, "/");
+
+        private async Task SetCookieAsync(string name, string value, double days, string path)
         {
             if (string.IsNullOrWhiteSpace(name))
             {

@@ -11,6 +11,8 @@ namespace BlazorShop.Application.Services.Payment
     using BlazorShop.Domain.Entities.Identity;
     using BlazorShop.Domain.Entities.Payment;
 
+    using FluentValidation;
+
     using Microsoft.Extensions.Logging;
     using Microsoft.Extensions.Options;
 
@@ -34,6 +36,8 @@ namespace BlazorShop.Application.Services.Payment
         private readonly CheckoutIdempotencyOptions _idempotencyOptions;
         private readonly CommerceOptions _commerceOptions;
         private readonly StripeOptions _stripeOptions;
+        private readonly IValidator<Checkout> _checkoutValidator;
+        private readonly IShippingPolicyProvider _shippingPolicyProvider;
         private readonly ILogger<CheckoutOrchestrator> _logger;
 
         public CheckoutOrchestrator(
@@ -52,6 +56,8 @@ namespace BlazorShop.Application.Services.Payment
             IOptions<CheckoutIdempotencyOptions> idempotencyOptions,
             IOptions<CommerceOptions> commerceOptions,
             IOptions<StripeOptions> stripeOptions,
+            IValidator<Checkout> checkoutValidator,
+            IShippingPolicyProvider shippingPolicyProvider,
             ILogger<CheckoutOrchestrator> logger)
         {
             _productReadRepository = productReadRepository;
@@ -69,6 +75,8 @@ namespace BlazorShop.Application.Services.Payment
             _idempotencyOptions = idempotencyOptions.Value;
             _commerceOptions = commerceOptions.Value;
             _stripeOptions = stripeOptions.Value;
+            _checkoutValidator = checkoutValidator;
+            _shippingPolicyProvider = shippingPolicyProvider;
             _logger = logger;
         }
 
@@ -100,6 +108,12 @@ namespace BlazorShop.Application.Services.Payment
             if (limitError is not null)
             {
                 return BadRequest(limitError);
+            }
+
+            var validation = await _checkoutValidator.ValidateAsync(checkout, cancellationToken);
+            if (!validation.IsValid)
+            {
+                return BadRequest(string.Join(" ", validation.Errors.Select(error => error.ErrorMessage).Distinct()));
             }
 
             var customer = await _userManager.GetUserByIdAsync(userId);
@@ -135,6 +149,7 @@ namespace BlazorShop.Application.Services.Payment
             {
                 PaymentMethodId = checkout.PaymentMethodId,
                 Carts = canonicalization.Lines,
+                ShippingAddress = checkout.ShippingAddress!.Normalize(),
             };
             return await ExecuteOwnedCheckoutAsync(
                 normalizedCheckout,
@@ -193,6 +208,8 @@ namespace BlazorShop.Application.Services.Payment
                 return await FinishFailureAsync(claim, resolution.ErrorMessage, cancellationToken);
             }
 
+            // Read once per new order. Replays and resumed checkouts keep the amounts already stored.
+            var shippingPolicy = await _shippingPolicyProvider.GetAsync(cancellationToken);
             Order order;
             try
             {
@@ -203,7 +220,9 @@ namespace BlazorShop.Application.Services.Payment
                     claim.Record.OrderReference,
                     paymentKind.Value,
                     _commerceOptions.Currency,
-                    customer);
+                    customer,
+                    checkout.ShippingAddress,
+                    shippingPolicy);
             }
             catch (Exception exception) when (exception is OverflowException or ArgumentOutOfRangeException)
             {
@@ -1060,7 +1079,9 @@ namespace BlazorShop.Application.Services.Payment
             string orderReference,
             CheckoutPaymentKind paymentKind,
             string currency,
-            AppUser customer)
+            AppUser customer,
+            ShippingAddressDto? shippingAddress,
+            ShippingPolicy shippingPolicy)
         {
             var normalizedCurrency = CurrencyMoney.NormalizeCurrency(currency);
             var orderLines = lines.Select(line =>
@@ -1081,9 +1102,13 @@ namespace BlazorShop.Application.Services.Payment
                     LineTotal = lineTotal,
                 };
             }).ToList();
-            var totalAmount = orderLines.Aggregate(0m, (total, line) => checked(total + line.LineTotal));
+            var subtotalAmount = orderLines.Aggregate(0m, (total, line) => checked(total + line.LineTotal));
+            var shippingAmount = CurrencyMoney.NormalizeAmount(
+                shippingPolicy.CalculateFee(subtotalAmount),
+                normalizedCurrency);
+            var totalAmount = checked(subtotalAmount + shippingAmount);
             _ = CurrencyMoney.ToMinorUnits(totalAmount, normalizedCurrency);
-            return new Order
+            var order = new Order
             {
                 Id = orderId,
                 UserId = userId,
@@ -1101,9 +1126,9 @@ namespace BlazorShop.Application.Services.Payment
                 FulfillmentStatus = FulfillmentStatus.NotStarted,
                 Reference = orderReference,
                 TotalAmount = totalAmount,
-                SubtotalAmount = totalAmount,
+                SubtotalAmount = subtotalAmount,
                 DiscountAmount = 0m,
-                ShippingAmount = 0m,
+                ShippingAmount = shippingAmount,
                 TaxAmount = 0m,
                 Currency = normalizedCurrency,
                 CustomerNameSnapshot = string.IsNullOrWhiteSpace(customer.FullName)
@@ -1112,6 +1137,8 @@ namespace BlazorShop.Application.Services.Payment
                 CustomerEmailSnapshot = customer.Email,
                 Lines = orderLines,
             };
+            OrderShippingAddress.Apply(order, shippingAddress);
+            return order;
         }
 
         private string? ValidateCheckoutLimits(IReadOnlyList<CartLineRequest> lines)
@@ -1144,7 +1171,20 @@ namespace BlazorShop.Application.Services.Payment
                     line.Quantity,
                     CurrencyMoney.ToMinorUnits(line.UnitPrice, order.Currency),
                     order.Currency.ToLowerInvariant()))
-                .ToArray();
+                .ToList();
+            if (order.ShippingAmount > 0m)
+            {
+                // Its own line, so Stripe charges exactly the order total that reconciliation compares.
+                lines.Add(new StripeCheckoutLineItem(
+                    Guid.Empty,
+                    null,
+                    "Shipping",
+                    null,
+                    1,
+                    CurrencyMoney.ToMinorUnits(order.ShippingAmount, order.Currency),
+                    order.Currency.ToLowerInvariant()));
+            }
+
             var stripeTotal = lines.Aggregate(
                 0L,
                 (total, line) => checked(total + checked(line.UnitAmount * line.Quantity)));

@@ -241,6 +241,22 @@
                        : await _apiCallHelper.GetServiceResponse<ServiceResponse>(result);
         }
 
+        public async Task<QueryResult<UserProfileModel>> GetProfile()
+        {
+            var client = await _httpClientHelper.GetPrivateClientAsync();
+            var currentApiCall = new ApiCall
+            {
+                Route = Constant.Authentication.Profile,
+                Type = Constant.ApiCallType.Get,
+                Client = client,
+            };
+
+            var result = await _apiCallHelper.ApiCallTypeCall<Unit>(currentApiCall);
+            return await _apiCallHelper.GetQueryResult<UserProfileModel>(
+                result,
+                "We couldn't load your profile right now. Please try again.");
+        }
+
         public async Task<ServiceResponse> UpdateProfile(UpdateProfileModel model)
         {
             var client = await _httpClientHelper.GetPrivateClientAsync();

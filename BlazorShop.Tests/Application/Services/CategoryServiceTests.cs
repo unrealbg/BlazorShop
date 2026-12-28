@@ -1,9 +1,6 @@
 namespace BlazorShop.Tests.Application.Services
 {
-    using AutoMapper;
-
     using BlazorShop.Application.DTOs.Category;
-    using BlazorShop.Application.DTOs.Product;
     using BlazorShop.Application.Services;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.CategoryPersistence;
@@ -16,16 +13,14 @@ namespace BlazorShop.Tests.Application.Services
     public class CategoryServiceTests
     {
         private readonly Mock<IGenericRepository<Category>> _mockGenericRepository;
-        private readonly Mock<IMapper> _mockMapper;
         private readonly Mock<ICategoryRepository> _mockCategoryRepository;
         private readonly CategoryService _categoryService;
 
         public CategoryServiceTests()
         {
             this._mockGenericRepository = new Mock<IGenericRepository<Category>>();
-            this._mockMapper = new Mock<IMapper>();
             this._mockCategoryRepository = new Mock<ICategoryRepository>();
-            this._categoryService = new CategoryService(this._mockGenericRepository.Object, this._mockMapper.Object, this._mockCategoryRepository.Object);
+            this._categoryService = new CategoryService(this._mockGenericRepository.Object, this._mockCategoryRepository.Object);
         }
 
         [Fact]
@@ -34,14 +29,14 @@ namespace BlazorShop.Tests.Application.Services
             // Arrange
             var categories = new List<Category> { new Category { Id = Guid.NewGuid(), Name = "Test Category" } };
             this._mockGenericRepository.Setup(repo => repo.GetAllAsync()).ReturnsAsync(categories);
-            this._mockMapper.Setup(m => m.Map<IEnumerable<GetCategory>>(It.IsAny<IEnumerable<Category>>())).Returns(new List<GetCategory> { new GetCategory { Id = categories[0].Id, Name = categories[0].Name } });
 
             // Act
             var result = await this._categoryService.GetAllAsync();
 
             // Assert
-            Assert.NotNull(result);
-            Assert.Single(result);
+            var mapped = Assert.Single(result);
+            Assert.Equal(categories[0].Id, mapped.Id);
+            Assert.Equal("Test Category", mapped.Name);
         }
 
         [Fact]
@@ -50,7 +45,6 @@ namespace BlazorShop.Tests.Application.Services
             // Arrange
             var category = new Category { Id = Guid.NewGuid(), Name = "Test Category" };
             this._mockGenericRepository.Setup(repo => repo.GetByIdAsync(It.IsAny<Guid>())).ReturnsAsync(category);
-            this._mockMapper.Setup(m => m.Map<GetCategory>(It.IsAny<Category>())).Returns(new GetCategory { Id = category.Id, Name = category.Name });
 
             // Act
             var result = await this._categoryService.GetByIdAsync(category.Id);
@@ -58,6 +52,7 @@ namespace BlazorShop.Tests.Application.Services
             // Assert
             Assert.NotNull(result);
             Assert.Equal(category.Id, result.Id);
+            Assert.Equal("Test Category", result.Name);
         }
 
         [Fact]
@@ -66,7 +61,6 @@ namespace BlazorShop.Tests.Application.Services
             // Arrange
             var createCategory = new CreateCategory { Name = "New Category" };
             this._mockGenericRepository.Setup(repo => repo.AddAsync(It.IsAny<Category>())).ReturnsAsync(1);
-            this._mockMapper.Setup(m => m.Map<Category>(It.IsAny<CreateCategory>())).Returns(new Category { Name = createCategory.Name });
 
             // Act
             var result = await this._categoryService.AddAsync(createCategory);
@@ -74,6 +68,7 @@ namespace BlazorShop.Tests.Application.Services
             // Assert
             Assert.True(result.Success);
             Assert.Equal("Category added successfully", result.Message);
+            this._mockGenericRepository.Verify(repo => repo.AddAsync(It.Is<Category>(added => added.Name == createCategory.Name)), Times.Once);
         }
 
         [Fact]
@@ -92,9 +87,6 @@ namespace BlazorShop.Tests.Application.Services
             };
             this._mockGenericRepository.Setup(repo => repo.GetByIdAsync(updateCategory.Id)).ReturnsAsync(existingCategory);
             this._mockGenericRepository.Setup(repo => repo.UpdateAsync(existingCategory)).ReturnsAsync(1);
-            this._mockMapper.Setup(m => m.Map(updateCategory, existingCategory))
-                .Callback<UpdateCategory, Category>((source, destination) => destination.Name = source.Name)
-                .Returns(existingCategory);
 
             // Act
             var result = await this._categoryService.UpdateAsync(updateCategory);
@@ -131,14 +123,14 @@ namespace BlazorShop.Tests.Application.Services
             var categoryId = Guid.NewGuid();
             var products = new List<Product> { new Product { Id = Guid.NewGuid(), Name = "Test Product" } };
             this._mockCategoryRepository.Setup(repo => repo.GetProductsByCategoryAsync(It.IsAny<Guid>())).ReturnsAsync(products);
-            this._mockMapper.Setup(m => m.Map<IEnumerable<GetProduct>>(It.IsAny<IEnumerable<Product>>())).Returns(new List<GetProduct> { new GetProduct { Id = products[0].Id, Name = products[0].Name } });
 
             // Act
             var result = await this._categoryService.GetProductsByCategoryAsync(categoryId);
 
             // Assert
-            Assert.NotNull(result);
-            Assert.Single(result);
+            var mapped = Assert.Single(result);
+            Assert.Equal(products[0].Id, mapped.Id);
+            Assert.Equal("Test Product", mapped.Name);
         }
     }
 }

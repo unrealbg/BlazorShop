@@ -1,0 +1,60 @@
+/* Order lines. ui-v2-admin.css stacks admin table cells below 800px; these rules make the row
+   itself follow that layout and keep long names, SKUs and tracking numbers inside their cell. */
+.order-lines ::deep [tabindex] {
+    max-width: 100%;
+}
+
+.order-lines .order-line-tracking {
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.order-lines .order-line-tracking button {
+    flex: none;
+    white-space: nowrap;
+}
+
+.order-lines .order-line-tracking ::deep [tabindex] {
+    min-width: 0;
+}
+
+.order-lines .order-line-tracking .truncate {
+    display: block;
+    max-width: 100%;
+}
+
+@media (min-width: 801px) {
+    .order-lines col:first-child {
+        width: 46%;
+    }
+
+    .order-lines col:last-child {
+        width: 18%;
+    }
+}
+
+@media (max-width: 800px) {
+    .order-lines tr {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 20px;
+        height: auto;
+    }
+
+    .order-lines td {
+        min-width: 0;
+        padding: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .order-lines td:is([data-label="Product"], [data-label="Tracking"]) {
+        flex: 1 0 100%;
+    }
+
+    .order-lines .truncate,
+    .order-lines .order-line-tracking .truncate {
+        overflow: visible;
+        text-overflow: clip;
+        white-space: normal;
+    }
+}

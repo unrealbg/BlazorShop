@@ -21,6 +21,8 @@ internal sealed partial class BrowserBootDiagnostics
     private readonly List<string> events = [];
     private readonly object gate = new();
     private int frameworkRequests;
+    private volatile bool platformStartAborted;
+    private volatile bool httpErrorSeen;
 
     private BrowserBootDiagnostics(string label) => Label = label;
 
@@ -41,6 +43,12 @@ internal sealed partial class BrowserBootDiagnostics
 
     public int FrameworkRequests => Volatile.Read(ref frameworkRequests);
 
+    /// <summary>
+    /// True only when the current document reported that the browser aborted a download while the
+    /// WebAssembly platform was starting, and that document received no HTTP 4xx/5xx response.
+    /// </summary>
+    public bool PlatformStartAborted => platformStartAborted && !httpErrorSeen;
+
     public IReadOnlyList<string> Events
     {
         get
@@ -59,7 +67,22 @@ internal sealed partial class BrowserBootDiagnostics
         page.Response += (_, response) => recorder.OnResponse(response);
         page.RequestFailed += (_, request) => recorder.Add($"request-failed {request.Method} {PathOf(request.Url)} {Redact(request.Failure)}");
         page.Console += (_, message) => recorder.Add($"console {message.Type} {Redact(message.Text)}");
-        page.PageError += (_, error) => recorder.Add($"page-error {Redact(error)}");
+        page.PageError += (_, error) =>
+        {
+            recorder.Add($"page-error {Redact(error)}");
+            if (PlatformStartAbortedPattern().IsMatch(error))
+            {
+                recorder.platformStartAborted = true;
+            }
+        };
+        page.FrameNavigated += (_, frame) =>
+        {
+            if (frame.ParentFrame is null)
+            {
+                recorder.platformStartAborted = false;
+                recorder.httpErrorSeen = false;
+            }
+        };
         page.DOMContentLoaded += (_, _) => recorder.Add("domcontentloaded");
         page.Load += (_, _) =>
         {
@@ -211,6 +234,11 @@ internal sealed partial class BrowserBootDiagnostics
     private void OnResponse(IResponse response)
     {
         var path = PathOf(response.Url);
+        if (response.Status >= 400)
+        {
+            httpErrorSeen = true;
+        }
+
         if (path.StartsWith("/_framework/", StringComparison.Ordinal))
         {
             return;
@@ -247,6 +275,10 @@ internal sealed partial class BrowserBootDiagnostics
 
     [GeneratedRegex(@"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")]
     private static partial Regex JwtPattern();
+
+    // Blazor's own fatal startup error, and only when its stated reason is an aborted download.
+    [GeneratedRegex(@"^(?:Error: )?Failed to start platform\. Reason: [^\r\n]*\b(?:AbortError|NS_ERROR_ABORT)\b")]
+    private static partial Regex PlatformStartAbortedPattern();
 
     // Times are performance.now() of the new document, i.e. milliseconds since its navigation started.
     private const string StartupProbeScript = """

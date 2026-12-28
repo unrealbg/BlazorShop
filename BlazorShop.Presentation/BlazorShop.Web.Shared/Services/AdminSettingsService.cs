@@ -34,6 +34,12 @@ namespace BlazorShop.Web.Shared.Services
             return await _apiCallHelper.GetMutationResponse<OrderSettingsModel>(result, "We couldn't update order settings right now. Please try again.");
         }
 
+        public async Task<ServiceResponse<ShippingSettingsModel>> UpdateShippingAsync(UpdateShippingSettings request)
+        {
+            var result = await SendAsync(Constant.AdminSettings.Shipping, Constant.ApiCallType.Update, request);
+            return await _apiCallHelper.GetMutationResponse<ShippingSettingsModel>(result, "We couldn't update shipping settings right now. Please try again.");
+        }
+
         public async Task<ServiceResponse<NotificationSettingsModel>> UpdateNotificationsAsync(UpdateNotificationSettings request)
         {
             var result = await SendAsync(Constant.AdminSettings.Notifications, Constant.ApiCallType.Update, request);

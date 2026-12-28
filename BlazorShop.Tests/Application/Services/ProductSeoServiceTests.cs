@@ -8,7 +8,6 @@ namespace BlazorShop.Tests.Application.Services
     using BlazorShop.Application.Validations.Seo;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Entities;
-    using BlazorShop.Tests.TestUtilities;
 
     using Moq;
 
@@ -37,7 +36,6 @@ namespace BlazorShop.Tests.Application.Services
             _service = new ProductSeoService(
                 _productRepository.Object,
                 _productReadRepository.Object,
-                AutoMapperTestFactory.CreateMapper(),
                 slugService,
                 _transactionManager.Object,
                 _seoRedirectAutomationService.Object,

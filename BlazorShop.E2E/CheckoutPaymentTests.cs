@@ -55,6 +55,7 @@ public sealed partial class CheckoutPaymentTests(E2EApplicationFixture applicati
             await image.EvaluateAsync("image => image.decode()");
             Assert.True(await image.EvaluateAsync<bool>("image => image.complete && image.naturalWidth > 0"));
             await CaptureAllAsync("checkout");
+            await FillShippingAddressAsync();
             await Page.GetByRole(AriaRole.Button, new() { Name = "Checkout", Exact = true }).ClickAsync();
             await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Select Payment Method", Exact = true })).ToBeVisibleAsync();
             await CaptureAllAsync("payment-methods");

@@ -1,4 +1,4 @@
-/* Obsidian Showcase design tokens, shared by BlazorShop.Web and BlazorShop.Storefront.
+/* Bright Boutique design tokens (built on the Obsidian Showcase layer), shared by BlazorShop.Web and BlazorShop.Storefront.
    Single source: the Storefront project publishes BlazorShop.Web/wwwroot, so do not add a second copy.
    Tailwind maps these tokens to obs-* utilities in BlazorShop.Web/tailwind.config.js. */
 
@@ -13,20 +13,29 @@
 }
 
 :root {
-  /* Obsidian chrome: header, footer, admin and account sidebar, demo bar */
-  --obs-chrome-bg: #0E1116;
-  --obs-chrome-surface: #161B22;
-  --obs-chrome-hover: #1F2630;
-  --obs-chrome-border: #262C36;
+  /* Dark chrome: the storefront header only; every other surface is light */
+  --obs-chrome-bg: #141923;
+  --obs-chrome-surface: #1E2531;
+  --obs-chrome-hover: #283040;
+  --obs-chrome-border: #2C3545;
   --obs-chrome-ink: #F3F4F6;
   --obs-chrome-muted: #9CA3AF;
-  /* Chrome-only variants: cobalt text and field borders need more light on #0E1116 */
   --obs-chrome-border-strong: #6B7280;
-  --obs-chrome-accent: #60A5FA;
-  --obs-chrome-success: #34D399;
+  --obs-chrome-accent: #F59E0B;
+
+  /* Brand amber. Text on amber is always -on-brand, never white; amber text on light surfaces is -brand-ink */
+  --obs-brand: #F59E0B;
+  --obs-brand-hover: #FBBF24;
+  --obs-brand-soft: #FEF3C7;
+  --obs-brand-ink: #B45309;
+  --obs-on-brand: #111827;
+
+  /* Charcoal: primary buttons and focus rings on light surfaces */
+  --obs-primary: #0F172A;
+  --obs-primary-hover: #334155;
 
   /* Light gallery and workspace surfaces */
-  --obs-canvas: #F4F5F7;
+  --obs-canvas: #F6F8FB;
   --obs-surface: #FFFFFF;
   --obs-surface-subtle: #F8FAFC;
   --obs-border: #E2E8F0;
@@ -35,9 +44,9 @@
   /* Typography ink */
   --obs-ink: #0F172A;
   --obs-ink-secondary: #475569;
-  --obs-ink-muted: #64748B;
+  --obs-ink-muted: #5D6B80;
 
-  /* Primary accent: cobalt */
+  /* Cobalt: charts and other data marks */
   --obs-accent: #2563EB;
   --obs-accent-hover: #1D4ED8;
   --obs-accent-soft: #EFF6FF;
@@ -65,7 +74,7 @@
   --obs-radius-sm: 6px;
   --obs-radius-md: 10px;
   --obs-radius-lg: 14px;
-  --obs-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --obs-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px -8px rgba(15, 23, 42, 0.10);
   --obs-shadow-elevated: 0 10px 25px -5px rgba(15, 23, 42, 0.12), 0 4px 10px -4px rgba(15, 23, 42, 0.06);
 
   /* Typography */

@@ -1,112 +1,19 @@
 ﻿@using BlazorShop.Web.Shared.Toast
-@if (_toasts.Any(t => t.Position == ToastPosition.TopRight))
-{
-    <div class="bs-toast-stack top-right">
-        @foreach (var toast in _toasts.Where(t => t.Position == ToastPosition.TopRight))
-        {
-            <div class="bs-toast-card @toast.ToastLevel">
-                <div class="bs-toast-header">
-                    <div class="bs-toast-accent">
-                        <i class="@GetToastIcon(toast)"></i>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <div class="bs-toast-heading-row">
-                            <strong>@toast.Heading</strong>
-                            <small>Just now</small>
-                        </div>
-                        <div class="bs-toast-body">
-                            @toast.Message
-                        </div>
-                    </div>
-                    <button type="button" class="bs-toast-close" @onclick="() => RemoveToast(toast)">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
+@* One bottom-right stack for every toast. The requested ToastPosition is ignored so that no toast can cover the header. *@
+<div class="bs-toast-stack" aria-live="polite">
+    @foreach (var toast in _toasts)
+    {
+        <div @key="toast" class="bs-toast-card @toast.ToastLevel">
+            <div class="bs-toast-accent">
+                <i class="@GetToastIcon(toast)" aria-hidden="true"></i>
             </div>
-        }
-    </div>
-}
-
-@if (_toasts.Any(t => t.Position == ToastPosition.BottomRight))
-{
-    <div class="bs-toast-stack bottom-right">
-        @foreach (var toast in _toasts.Where(t => t.Position == ToastPosition.BottomRight))
-        {
-            <div class="bs-toast-card @toast.ToastLevel">
-                <div class="bs-toast-header">
-                    <div class="bs-toast-accent">
-                        <i class="@GetToastIcon(toast)"></i>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <div class="bs-toast-heading-row">
-                            <strong>@toast.Heading</strong>
-                            <small>Just now</small>
-                        </div>
-                        <div class="bs-toast-body">
-                            @toast.Message
-                        </div>
-                    </div>
-                    <button type="button" class="bs-toast-close" @onclick="() => RemoveToast(toast)">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
+            <div class="bs-toast-content">
+                <strong>@toast.Heading</strong>
+                <div class="bs-toast-body">@toast.Message</div>
             </div>
-        }
-    </div>
-}
-
-@if (_toasts.Any(t => t.Position == ToastPosition.BottomLeft))
-{
-    <div class="bs-toast-stack bottom-left">
-        @foreach (var toast in _toasts.Where(t => t.Position == ToastPosition.BottomLeft))
-        {
-            <div class="bs-toast-card @toast.ToastLevel">
-                <div class="bs-toast-header">
-                    <div class="bs-toast-accent">
-                        <i class="@GetToastIcon(toast)"></i>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <div class="bs-toast-heading-row">
-                            <strong>@toast.Heading</strong>
-                            <small>Just now</small>
-                        </div>
-                        <div class="bs-toast-body">
-                            @toast.Message
-                        </div>
-                    </div>
-                    <button type="button" class="bs-toast-close" @onclick="() => RemoveToast(toast)">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
-            </div>
-        }
-    </div>
-}
-
-@if (_toasts.Any(t => t.Position == ToastPosition.TopLeft))
-{
-    <div class="bs-toast-stack top-left">
-        @foreach (var toast in _toasts.Where(t => t.Position == ToastPosition.TopLeft))
-        {
-            <div class="bs-toast-card @toast.ToastLevel">
-                <div class="bs-toast-header">
-                    <div class="bs-toast-accent">
-                        <i class="@GetToastIcon(toast)"></i>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                        <div class="bs-toast-heading-row">
-                            <strong>@toast.Heading</strong>
-                            <small>Just now</small>
-                        </div>
-                        <div class="bs-toast-body">
-                            @toast.Message
-                        </div>
-                    </div>
-                    <button type="button" class="bs-toast-close" @onclick="() => RemoveToast(toast)">
-                        <span aria-hidden="true">&times;</span>
-                    </button>
-                </div>
-            </div>
-        }
-    </div>
-}
+            <button type="button" class="bs-toast-close" aria-label="Dismiss notification" @onclick="() => RemoveToast(toast)">
+                <span aria-hidden="true">&times;</span>
+            </button>
+        </div>
+    }
+</div>

@@ -259,12 +259,12 @@
 .bs-storefront-deal-button {
     border: 1px solid rgba(245, 158, 11, 0.86);
     background: #f59e0b;
-    color: #ffffff;
+    color: #111827;
     box-shadow: none;
 }
 
 .bs-storefront-deal-button:hover {
-    background: #d97706;
+    background: #fbbf24;
 }
 
 .bs-storefront-cart-badge {

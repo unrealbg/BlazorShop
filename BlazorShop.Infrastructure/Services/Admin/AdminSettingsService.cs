@@ -10,9 +10,12 @@ namespace BlazorShop.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs;
     using BlazorShop.Application.DTOs.Admin.Audit;
     using BlazorShop.Application.DTOs.Admin.Settings;
+    using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Domain.Entities;
     using BlazorShop.Infrastructure.Data;
+
+    using FluentValidation;
 
     using Microsoft.AspNetCore.Http;
     using Microsoft.EntityFrameworkCore;
@@ -37,19 +40,25 @@ namespace BlazorShop.Infrastructure.Services.Admin
         private readonly IHostEnvironment _environment;
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly IAdminAuditService _auditService;
+        private readonly CommerceOptions _commerceOptions;
+        private readonly IValidator<UpdateShippingSettingsDto> _shippingValidator;
 
         public AdminSettingsService(
             AppDbContext db,
             IOptions<EmailSettings> emailSettings,
             IHostEnvironment environment,
             IHttpContextAccessor httpContextAccessor,
-            IAdminAuditService auditService)
+            IAdminAuditService auditService,
+            IOptions<CommerceOptions> commerceOptions,
+            IValidator<UpdateShippingSettingsDto> shippingValidator)
         {
             _db = db;
             _emailSettings = emailSettings.Value;
             _environment = environment;
             _httpContextAccessor = httpContextAccessor;
             _auditService = auditService;
+            _commerceOptions = commerceOptions.Value;
+            _shippingValidator = shippingValidator;
         }
 
         public async Task<AdminSettingsDto> GetAsync()
@@ -107,6 +116,41 @@ namespace BlazorShop.Infrastructure.Services.Admin
             return Success(MapOrders(settings), "Order settings updated successfully.");
         }
 
+        public async Task<ServiceResponse<ShippingSettingsDto>> UpdateShippingAsync(UpdateShippingSettingsDto request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+
+            var validation = await _shippingValidator.ValidateAsync(request);
+            if (!validation.IsValid)
+            {
+                return Failure<ShippingSettingsDto>(
+                    string.Join(" ", validation.Errors.Select(error => error.ErrorMessage).Distinct()),
+                    ServiceResponseType.ValidationError);
+            }
+
+            var settings = await GetOrCreateAsync();
+            var previousFee = settings.StandardShippingFee;
+            var previousThreshold = settings.FreeShippingThreshold;
+            settings.StandardShippingFee = request.StandardShippingFee!.Value;
+            settings.FreeShippingThreshold = request.FreeShippingThreshold;
+            Touch(settings);
+
+            await _db.SaveChangesAsync();
+            await LogAsync(
+                "AdminSettings.ShippingUpdated",
+                "Shipping settings updated.",
+                settings,
+                new
+                {
+                    settings.StandardShippingFee,
+                    settings.FreeShippingThreshold,
+                    PreviousStandardShippingFee = previousFee,
+                    PreviousFreeShippingThreshold = previousThreshold,
+                });
+
+            return Success(MapShipping(settings), "Shipping settings updated successfully.");
+        }
+
         public async Task<ServiceResponse<NotificationSettingsDto>> UpdateNotificationsAsync(UpdateNotificationSettingsDto request)
         {
             ArgumentNullException.ThrowIfNull(request);
@@ -131,7 +175,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
 
         private async Task<AdminSettings> GetOrCreateAsync()
         {
-            var settings = await _db.AdminSettings.FirstOrDefaultAsync();
+            var settings = await _db.AdminSettings.OrderBy(settings => settings.Id).FirstOrDefaultAsync();
             if (settings is not null)
             {
                 return settings;
@@ -157,6 +201,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
             {
                 Store = MapStore(settings),
                 Orders = MapOrders(settings),
+                Shipping = MapShipping(settings),
                 Notifications = MapNotifications(settings),
                 System = new SystemSettingsDto
                 {
@@ -194,6 +239,16 @@ namespace BlazorShop.Infrastructure.Services.Admin
             };
         }
 
+        private ShippingSettingsDto MapShipping(AdminSettings settings)
+        {
+            return new ShippingSettingsDto
+            {
+                StandardShippingFee = settings.StandardShippingFee,
+                FreeShippingThreshold = settings.FreeShippingThreshold,
+                Currency = _commerceOptions.Currency,
+            };
+        }
+
         private NotificationSettingsDto MapNotifications(AdminSettings settings)
         {
             return new NotificationSettingsDto
@@ -211,9 +266,9 @@ namespace BlazorShop.Infrastructure.Services.Admin
             settings.UpdatedByUserId = _httpContextAccessor.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier);
         }
 
-        private async Task LogAsync(string action, string summary, AdminSettings settings)
+        private async Task LogAsync(string action, string summary, AdminSettings settings, object? details = null)
         {
-            var metadata = JsonSerializer.Serialize(new
+            var metadata = JsonSerializer.Serialize(details ?? new
             {
                 settings.StoreName,
                 settings.DefaultCurrency,

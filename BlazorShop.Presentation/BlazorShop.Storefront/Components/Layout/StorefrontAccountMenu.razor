@@ -1,3 +1,4 @@
+@using BlazorShop.Web.Shared
 @inject IStorefrontClientAppUrlResolver ClientAppUrlResolver
 
 <details class="bs-storefront-account-menu">
@@ -7,7 +8,7 @@
     </summary>
 
     <div class="bs-storefront-account-menu__panel">
-        @if (_session.IsAuthenticated)
+        @if (MenuRole is not null)
         {
             <div class="bs-storefront-account-menu__intro">
                 <div class="bs-storefront-account-menu__title">@(_session.DisplayName ?? "Signed in")</div>
@@ -18,11 +19,16 @@
             </div>
 
             <div class="bs-storefront-account-menu__links">
-                <a href="@ClientAppUrlResolver.ResolveUrl("/account")" class="bs-storefront-account-menu__link">My Account</a>
-                @if (_session.IsAdmin)
+                @if (MenuRole == Constant.AuthUiHint.Admin)
                 {
-                    <a href="@ClientAppUrlResolver.ResolveUrl("/admin")" class="bs-storefront-account-menu__link">Admin Panel</a>
+                    <a href="@ClientAppUrlResolver.ResolveUrl("/admin")" class="bs-storefront-account-menu__link">Admin Dashboard</a>
                 }
+                <a href="@ClientAppUrlResolver.ResolveUrl("/account")" class="bs-storefront-account-menu__link">My Account</a>
+                @if (MenuRole == Constant.AuthUiHint.Customer)
+                {
+                    <a href="@ClientAppUrlResolver.ResolveUrl("/account/orders")" class="bs-storefront-account-menu__link">My Orders</a>
+                }
+                <a href="@ClientAppUrlResolver.ResolveUrl("/authentication/logout")" class="bs-storefront-account-menu__link">Sign out</a>
             </div>
         }
         else
@@ -43,4 +49,18 @@
 @code {
     [CascadingParameter]
     private StorefrontSessionInfo _session { get; set; } = StorefrontSessionInfo.Anonymous;
+
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    // Chooses which links to show and nothing else. Any visitor can set the hint cookie, so it must
+    // never decide access; the account host checks the real session behind every link.
+    private string? MenuRole => _session.IsAuthenticated
+        ? _session.IsAdmin ? Constant.AuthUiHint.Admin : Constant.AuthUiHint.Customer
+        : HttpContext?.Request.Cookies[Constant.AuthUiHint.Name] switch
+        {
+            Constant.AuthUiHint.Admin => Constant.AuthUiHint.Admin,
+            Constant.AuthUiHint.Customer => Constant.AuthUiHint.Customer,
+            _ => null,
+        };
 }

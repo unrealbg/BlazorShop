@@ -19,6 +19,7 @@
         });
 
         AuthenticationStateNotifier.NotifyAuthenticationState();
+        await ClearCartAsync();
         if (response.Success)
         {
             var message = string.IsNullOrWhiteSpace(response.Message)
@@ -38,5 +39,19 @@
         }
 
         NavigationManager.NavigateTo("/authentication/login/account");
+    }
+
+    // The next person on this browser starts with an empty cart. Runs last: a page that was left
+    // for this one may still be saving its cart items.
+    private async Task ClearCartAsync()
+    {
+        try
+        {
+            await CookieStorageService.RemoveAsync(Constant.Cart.Name);
+        }
+        catch (Exception)
+        {
+            // A cart that cannot be cleared must not stop the sign-out.
+        }
     }
 }

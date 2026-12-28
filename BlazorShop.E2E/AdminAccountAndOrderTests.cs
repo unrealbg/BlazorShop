@@ -33,7 +33,8 @@ public sealed partial class AdminOperationsTests
             await Button(Page.Locator("main"), "Expand All").ClickAsync();
             await Button(Page.Locator("main"), "Details").ClickAsync();
             await Expect(Dialog).ToContainTextAsync(data.VariantSku);
-            await Expect(Dialog).ToContainTextAsync("62.50");
+            await Expect(Dialog.GetByTestId("order-totals")).ToHaveTextAsync(new Regex(@"^\s*Subtotal\s*EUR 62\.50\s*Shipping\s*Free\s*Total\s*EUR 62\.50\s*$"));
+            await Expect(Dialog.GetByTestId("order-shipping-address")).ToHaveTextAsync("No shipping address recorded");
             await CaptureWidthsAsync("order-details");
             await Button(Dialog, "Close").Last.ClickAsync();
             await Button(Page.Locator("main"), "Edit").ClickAsync();
@@ -62,8 +63,63 @@ public sealed partial class AdminOperationsTests
             Assert.Contains("OrderStatus,PaymentStatus,FulfillmentStatus", csv);
             Assert.Contains("UI-TRACK-42", csv);
             Assert.Contains(data.UserEmail, csv);
+            await AssertOrderLinesFitAsync(data);
         }
         finally { await application.RemoveScenarioAsync(data); }
+    }
+
+    // Long names, SKUs, prices and tracking numbers must stay readable in every expanded order line.
+    private async Task AssertOrderLinesFitAsync(E2ETestData data)
+    {
+        const string LongName = "Weatherproof Expedition Backpack 45L with Detachable Rain Cover and Laptop Sleeve";
+        await application.WithAdminDatabaseAsync(async db =>
+        {
+            var user = await db.Users.SingleAsync(candidate => candidate.Id == data.UserId);
+            db.Orders.Add(new Order
+            {
+                UserId = data.UserId,
+                Reference = $"UI-LINES-{data.SimpleProductSlug}",
+                Currency = "EUR",
+                CustomerNameSnapshot = user.FullName,
+                CustomerEmailSnapshot = user.Email,
+                SubtotalAmount = 12793.99m,
+                TotalAmount = 12793.99m,
+                TrackingNumber = "TRK-000111222333444555666777888999",
+                Lines =
+                [
+                    new OrderLine { ProductId = data.VariantProductId, ProductNameSnapshot = LongName, SkuSnapshot = "BACKPACK-EXPEDITION-45L-DARKOLIVE-2026", ColorSnapshot = "Dark olive green", Quantity = 12, UnitPrice = 1049.50m, LineTotal = 12594m },
+                    new OrderLine { ProductId = data.SimpleProductId, ProductNameSnapshot = "Superlongunbrokenproductnamewithoutanyspaces", Quantity = 1, UnitPrice = 199.99m, LineTotal = 199.99m },
+                ],
+            });
+            await db.SaveChangesAsync();
+        });
+        await Button(Page.Locator("main"), "Reload").ClickAsync();
+        await Expect(Page.GetByText("Loading orders...", new() { Exact = true })).ToHaveCountAsync(0);
+        await Button(Page.Locator("main"), "Expand All").ClickAsync();
+        await Expect(Row(LongName)).ToBeVisibleAsync();
+        foreach (var width in new[] { 320, 390, 768, 1440 })
+        {
+            await Page.SetViewportSizeAsync(width, 1000);
+            await AssertFitsAsync();
+            var broken = await Page.Locator(".order-lines tbody tr").EvaluateAllAsync<string[]>("""
+                rows => rows.flatMap(row => {
+                    const box = row.getBoundingClientRect();
+                    const cells = [...row.cells].map(cell => ({ label: cell.dataset.label, box: cell.getBoundingClientRect(), wide: cell.scrollWidth > cell.clientWidth + 1 }));
+                    const outside = cells.filter(c => c.wide || c.box.left < 0 || c.box.right > innerWidth + 1 || c.box.bottom > box.bottom + 1).map(c => `outside ${c.label}`);
+                    const overlapping = cells.flatMap((a, i) => cells.slice(i + 1)
+                        .filter(b => Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left) > 1 && Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top) > 1)
+                        .map(b => `${a.label} over ${b.label}`));
+                    return [...outside, ...overlapping];
+                })
+                """);
+            Assert.True(broken.Length == 0, $"Order lines are clipped at {width}px: {string.Join(", ", broken)}");
+            if (width <= 800)
+            {
+                var shortened = await Page.Locator(".order-lines .truncate").EvaluateAllAsync<string[]>("els => els.filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent)");
+                Assert.True(shortened.Length == 0, $"Order line text is cut off at {width}px: {string.Join(", ", shortened)}");
+            }
+            await CaptureAsync("orders-expanded", width);
+        }
     }
 
     [Fact]

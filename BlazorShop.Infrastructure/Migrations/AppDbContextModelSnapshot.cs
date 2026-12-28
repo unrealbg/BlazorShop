@@ -109,6 +109,11 @@ namespace BlazorShop.Infrastructure.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<decimal?>("FreeShippingThreshold")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(100.00m);
+
                     b.Property<string>("MaintenanceMessage")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -137,6 +142,11 @@ namespace BlazorShop.Infrastructure.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<decimal>("StandardShippingFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(4.99m);
+
                     b.Property<string>("StoreName")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -163,7 +173,12 @@ namespace BlazorShop.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("AdminSettings");
+                    b.ToTable("AdminSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AdminSettings_FreeShippingThreshold_Positive", "\"FreeShippingThreshold\" IS NULL OR \"FreeShippingThreshold\" > 0");
+
+                            t.HasCheckConstraint("CK_AdminSettings_StandardShippingFee_NonNegative", "\"StandardShippingFee\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("BlazorShop.Domain.Entities.Category", b =>
@@ -285,6 +300,26 @@ namespace BlazorShop.Infrastructure.Migrations
 
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
+
+                    b.Property<string>("ShippingAddressLine1")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ShippingAddressLine2")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ShippingCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ShippingCountry")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ShippingPostalCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("boolean");
@@ -679,6 +714,14 @@ namespace BlazorShop.Infrastructure.Migrations
                     b.Property<DateTime?>("ShippedOn")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("ShippingAddressLine1")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ShippingAddressLine2")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("ShippingAddressSnapshot")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
@@ -688,6 +731,30 @@ namespace BlazorShop.Infrastructure.Migrations
 
                     b.Property<string>("ShippingCarrier")
                         .HasColumnType("text");
+
+                    b.Property<string>("ShippingCity")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ShippingCountry")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ShippingNotes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("ShippingPhone")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("ShippingPostalCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ShippingRecipientName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<decimal>("SubtotalAmount")
                         .HasColumnType("numeric");

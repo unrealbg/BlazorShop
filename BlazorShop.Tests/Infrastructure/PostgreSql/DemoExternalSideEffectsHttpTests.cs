@@ -8,6 +8,7 @@ using System.Text.Json;
 using BlazorShop.Application.DTOs;
 using BlazorShop.Application.DTOs.Payment;
 using BlazorShop.Application.Options;
+using BlazorShop.Application.Services.Payment;
 using BlazorShop.Domain.Contracts.Payment;
 using BlazorShop.Domain.Entities;
 using BlazorShop.Domain.Entities.Payment;
@@ -40,7 +41,7 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
 
     public Task InitializeAsync() => database.ResetDatabaseAsync();
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public Task DisposeAsync() => SetStoreShippingAsync(null);
 
     [Fact]
     public async Task DemoCheckout_RejectsCardWithoutCommerceState_AndSendsNoBankTransferEmail()
@@ -48,6 +49,7 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
         await using var smtp = new LoopbackSmtpSink();
         await using var api = await CreateHostAsync(smtp);
         var productId = await SeedProductAsync();
+        await SetStoreShippingAsync(9.50m);
         var (credential, user) = await SessionObservationHttpTests.StartDemoAsync(api, "User");
         var session = await api.LoginAsync(user, credential);
 
@@ -74,7 +76,16 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
             Assert.Equal(HttpStatusCode.OK, bank.StatusCode);
         }
 
-        await InDemoAsync(api, credential, async db => Assert.Single(await db.Orders.ToListAsync()));
+        await InDemoAsync(api, credential, async db =>
+        {
+            var order = Assert.Single(await db.Orders.ToListAsync());
+            Assert.Equal(TestShippingAddress.Create(), OrderShippingAddress.Read(order));
+            // The demo starts from the default shipping settings, whatever the store itself charges.
+            Assert.Equal((25m, 4.99m, 29.99m), (order.SubtotalAmount, order.ShippingAmount, order.TotalAmount));
+            // The demo customer starts with a default address, so the demo checkout is prefilled.
+            var customer = await db.Users.SingleAsync(candidate => candidate.Email == user.Email);
+            Assert.Equal(("10 Demo Street", "Sofia", "Bulgaria"), (customer.ShippingAddressLine1, customer.ShippingCity, customer.ShippingCountry));
+        });
         await using var store = database.CreateContext();
         Assert.Empty(await store.Orders.ToListAsync());
         Assert.Equal(5, (await store.Products.SingleAsync(product => product.Id == productId)).Quantity);
@@ -193,7 +204,7 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
         IdentityHttpHost api, Session session, string credential, Guid productId, Guid methodId)
     {
         using var request = CreateRequest(HttpMethod.Post, "/api/cart/checkout", session, credential,
-            new Checkout { PaymentMethodId = methodId, Carts = [new CartLineRequest(productId, null, 1)] });
+            new Checkout { PaymentMethodId = methodId, Carts = [new CartLineRequest(productId, null, 1)], ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create() });
         request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
         return await api.SendRawAsync(request);
     }
@@ -212,6 +223,17 @@ public sealed class DemoExternalSideEffectsHttpTests(PostgreSqlFixture database)
         if (credential is not null) request.Headers.Add("X-BlazorShop-Demo-Session", credential);
         if (body is not null) request.Content = JsonContent.Create(body);
         return request;
+    }
+
+    private async Task SetStoreShippingAsync(decimal? fee)
+    {
+        await using var db = database.CreateContext();
+        await db.AdminSettings.ExecuteDeleteAsync();
+        if (fee is not null)
+        {
+            db.AdminSettings.Add(new AdminSettings { StandardShippingFee = fee.Value, FreeShippingThreshold = null });
+            await db.SaveChangesAsync();
+        }
     }
 
     private async Task<Guid> SeedProductAsync()

@@ -84,5 +84,37 @@ namespace BlazorShop.Tests.Application.Services.Payment
             Assert.Equal(25m, productOnlyLine.UnitPrice);
             Assert.Equal(25m, productOnlyLine.LineTotal);
         }
+
+        [Fact]
+        public async Task GetOrdersForUserAsync_NeverReturnsTheAdminNote()
+        {
+            var orderRepository = new Mock<IOrderRepository>();
+            orderRepository.Setup(repository => repository.GetByUserIdAsync("user-1"))
+                .ReturnsAsync([new Order { Reference = "NOTED", UserId = "user-1", AdminNote = "Internal note" }]);
+            var service = new OrderQueryService(orderRepository.Object, Mock.Of<IAppUserManager>());
+
+            var order = Assert.Single(await service.GetOrdersForUserAsync("user-1"));
+
+            Assert.Equal("NOTED", order.Reference);
+            Assert.Null(order.AdminNote);
+            Assert.False(order.RequiresPaymentAttention);
+        }
+
+        [Fact]
+        public async Task GetOrdersForUserAsync_ReturnsTheAddressSnapshot_AndNullForLegacyOrders()
+        {
+            var address = BlazorShop.Testing.TestShippingAddress.Create();
+            var current = new Order { Reference = "CURRENT", UserId = "user-1" };
+            OrderShippingAddress.Apply(current, address);
+            var orderRepository = new Mock<IOrderRepository>();
+            orderRepository.Setup(repository => repository.GetByUserIdAsync("user-1"))
+                .ReturnsAsync([current, new Order { Reference = "LEGACY", UserId = "user-1" }]);
+            var service = new OrderQueryService(orderRepository.Object, Mock.Of<IAppUserManager>());
+
+            var orders = (await service.GetOrdersForUserAsync("user-1")).ToDictionary(order => order.Reference);
+
+            Assert.Equal(address, orders["CURRENT"].ShippingAddressDetails);
+            Assert.Null(orders["LEGACY"].ShippingAddressDetails);
+        }
     }
 }

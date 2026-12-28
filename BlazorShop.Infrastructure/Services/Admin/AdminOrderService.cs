@@ -8,6 +8,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
     using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Services.Contracts.Admin;
     using BlazorShop.Application.Services.Contracts.Payment;
+    using BlazorShop.Application.Services.Payment;
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Domain.Entities.Payment;
@@ -418,7 +419,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
                     PaymentMethod = order.PaymentMethod.ToString(),
                     FulfillmentStatus = order.FulfillmentStatus.ToString(),
                     TotalAmount = order.TotalAmount,
-                    SubtotalAmount = order.SubtotalAmount,
+                    SubtotalAmount = OrderAmounts.Subtotal(order),
                     DiscountAmount = order.DiscountAmount,
                     ShippingAmount = order.ShippingAmount,
                     TaxAmount = order.TaxAmount,
@@ -433,6 +434,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
                     CustomerName = order.CustomerNameSnapshot,
                     CustomerEmail = order.CustomerEmailSnapshot,
                     ShippingAddress = order.ShippingAddressSnapshot,
+                    ShippingAddressDetails = OrderShippingAddress.Read(order),
                     BillingAddress = order.BillingAddressSnapshot,
                     AdminNote = order.AdminNote,
                     Version = order.Version,

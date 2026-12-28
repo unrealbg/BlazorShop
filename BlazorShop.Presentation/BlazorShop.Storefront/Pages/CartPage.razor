@@ -124,12 +124,13 @@
             <dl class="bs-v2-cart-totals">
                 <div><dt>Items</dt><dd>@ItemCount</dd></div>
                 <div><dt>Subtotal</dt><dd>@GrandTotalDisplay</dd></div>
-                <div class="bs-v2-cart-total"><dt>Total</dt><dd>@GrandTotalDisplay</dd></div>
+                <div><dt>Shipping</dt><dd>Calculated at checkout</dd></div>
+                <div class="bs-v2-cart-total"><dt>Total before shipping</dt><dd>@GrandTotalDisplay</dd></div>
             </dl>
             <div class="bs-v2-cart-summary-actions">
                 @if (Lines.Count > 0)
                 {
-                    <a href="@CheckoutUrl" class="bs-v2-button bs-v2-button-primary">Continue to Checkout</a>
+                    <a href="@CheckoutUrl" class="bs-v2-button bs-v2-button-brand">Continue to Checkout</a>
                     <p>Checkout continues with your account.</p>
                     <button type="button" data-storefront-cart-clear class="bs-v2-button bs-v2-button-secondary">Clear Cart</button>
                 }

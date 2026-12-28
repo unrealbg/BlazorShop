@@ -1,0 +1,33 @@
+@* The amounts stored with the order. Discount and tax appear only when the order has them. *@
+<dl class="v2-order-totals" data-testid="order-totals">
+    <div><dt>Subtotal</dt><dd class="obs-num">@Money(Order.SubtotalAmount)</dd></div>
+    @if (Order.DiscountAmount != 0m)
+    {
+        <div><dt>Discount</dt><dd class="obs-num">-@Money(Order.DiscountAmount)</dd></div>
+    }
+    <div>
+        <dt>Shipping</dt>
+        <dd class="obs-num">
+            @if (Order.ShippingAmount == 0m)
+            {
+                <span class="v2-free-badge">Free</span>
+            }
+            else
+            {
+                @Money(Order.ShippingAmount)
+            }
+        </dd>
+    </div>
+    @if (Order.TaxAmount != 0m)
+    {
+        <div><dt>Tax</dt><dd class="obs-num">@Money(Order.TaxAmount)</dd></div>
+    }
+    <div class="v2-order-total"><dt>Total</dt><dd class="obs-num">@Money(Order.TotalAmount)</dd></div>
+</dl>
+
+@code {
+    [Parameter, EditorRequired]
+    public GetOrder Order { get; set; } = default!;
+
+    private string Money(decimal amount) => $"{Order.Currency} {amount:F2}";
+}

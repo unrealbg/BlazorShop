@@ -4,8 +4,6 @@ namespace BlazorShop.Tests.Application.Services.Payment
     using System.Collections.Generic;
     using System.Linq;
     using System.Threading.Tasks;
-    using AutoMapper;
-    using BlazorShop.Application.DTOs.Payment;
     using BlazorShop.Application.Options;
     using BlazorShop.Application.Services.Payment;
     using BlazorShop.Domain.Contracts.Payment;
@@ -20,16 +18,13 @@ namespace BlazorShop.Tests.Application.Services.Payment
     {
         private readonly PaymentMethodService _paymentMethodService;
         private readonly Mock<IPaymentMethod> _paymentMethodMock;
-        private readonly Mock<IMapper> _mapperMock;
 
         public PaymentMethodServiceTests()
         {
             _paymentMethodMock = new Mock<IPaymentMethod>();
-            _mapperMock = new Mock<IMapper>();
 
             _paymentMethodService = new PaymentMethodService(
                 _paymentMethodMock.Object,
-                _mapperMock.Object,
                 Options.Create(new StripeOptions { Enabled = true }),
                 Options.Create(SyntheticBankTransfer.CreateSettings()),
                 FakeDemoRequestContext.Store);
@@ -68,10 +63,7 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 new PaymentMethod { Id = PaymentMethodIds.CashOnDelivery, Name = "Cash on Delivery" },
                 new PaymentMethod { Id = PaymentMethodIds.CreditCard, Name = "Credit Card" },
             ]);
-            _mapperMock.Setup(mapper => mapper.Map<IEnumerable<GetPaymentMethod>>(It.IsAny<object>()))
-                .Returns((object methods) => ((IEnumerable<PaymentMethod>)methods)
-                    .Select(method => new GetPaymentMethod { Id = method.Id, Name = method.Name }));
-            var service = new PaymentMethodService(_paymentMethodMock.Object, _mapperMock.Object,
+            var service = new PaymentMethodService(_paymentMethodMock.Object,
                 Options.Create(new StripeOptions { Enabled = true }), Options.Create(settings), FakeDemoRequestContext.Store);
 
             var result = (await service.GetPaymentMethodsAsync()).ToArray();
@@ -92,12 +84,8 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 new PaymentMethod { Id = PaymentMethodIds.CashOnDelivery, Name = "Cash on Delivery" },
                 new PaymentMethod { Id = PaymentMethodIds.BankTransfer, Name = "Bank Transfer" },
             ]);
-            _mapperMock.Setup(mapper => mapper.Map<IEnumerable<GetPaymentMethod>>(It.IsAny<object>()))
-                .Returns((object methods) => ((IEnumerable<PaymentMethod>)methods)
-                    .Select(method => new GetPaymentMethod { Id = method.Id, Name = method.Name }));
             var service = new PaymentMethodService(
                 _paymentMethodMock.Object,
-                _mapperMock.Object,
                 Options.Create(new StripeOptions { Enabled = true }),
                 Options.Create(SyntheticBankTransfer.CreateSettings()),
                 demo ? FakeDemoRequestContext.Demo : FakeDemoRequestContext.Store);
@@ -120,19 +108,10 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 new PaymentMethod { Id = Guid.NewGuid(), Name = "Cash on Delivery" },
                 new PaymentMethod { Id = Guid.NewGuid(), Name = "PayPal" }
             };
-            var supportedMethods = paymentMethods.Where(paymentMethod => paymentMethod.Name != "PayPal").ToList();
-            var mappedMethods = new List<GetPaymentMethod>
-            {
-                new GetPaymentMethod { Id = paymentMethods[0].Id, Name = paymentMethods[0].Name },
-                new GetPaymentMethod { Id = paymentMethods[1].Id, Name = paymentMethods[1].Name }
-            };
 
             _paymentMethodMock
                 .Setup(pm => pm.GetPaymentMethodsAsync())
                 .ReturnsAsync(paymentMethods);
-            _mapperMock
-                .Setup(m => m.Map<IEnumerable<GetPaymentMethod>>(supportedMethods))
-                .Returns(mappedMethods);
 
             // Act
             var result = await _paymentMethodService.GetPaymentMethodsAsync();
@@ -150,13 +129,9 @@ namespace BlazorShop.Tests.Application.Services.Payment
         {
             // Arrange
             var paymentMethods = new List<PaymentMethod>();
-            var mappedMethods = new List<GetPaymentMethod>();
             _paymentMethodMock
                 .Setup(pm => pm.GetPaymentMethodsAsync())
                 .ReturnsAsync(paymentMethods);
-            _mapperMock
-                .Setup(m => m.Map<IEnumerable<GetPaymentMethod>>(paymentMethods))
-                .Returns(mappedMethods);
 
             // Act
             var result = await _paymentMethodService.GetPaymentMethodsAsync();
@@ -179,7 +154,6 @@ namespace BlazorShop.Tests.Application.Services.Payment
 
             // Assert
             Assert.Empty(result);
-            _mapperMock.Verify(m => m.Map<IEnumerable<GetPaymentMethod>>(It.IsAny<IEnumerable<PaymentMethod>>()), Times.Never);
         }
 
         [Fact]
@@ -192,13 +166,8 @@ namespace BlazorShop.Tests.Application.Services.Payment
                 new PaymentMethod { Id = Guid.NewGuid(), Name = "Cash on Delivery" },
                 new PaymentMethod { Id = Guid.NewGuid(), Name = "Bank Transfer" }
             };
-            var supportedMethods = paymentMethods.Where(paymentMethod => paymentMethod.Name != "Credit Card").ToList();
-            var mappedMethods = supportedMethods
-                .Select(paymentMethod => new GetPaymentMethod { Id = paymentMethod.Id, Name = paymentMethod.Name })
-                .ToList();
             var paymentMethodService = new PaymentMethodService(
                 _paymentMethodMock.Object,
-                _mapperMock.Object,
                 Options.Create(new StripeOptions { Enabled = false }),
                 Options.Create(SyntheticBankTransfer.CreateSettings()),
                 FakeDemoRequestContext.Store);
@@ -206,9 +175,6 @@ namespace BlazorShop.Tests.Application.Services.Payment
             _paymentMethodMock
                 .Setup(pm => pm.GetPaymentMethodsAsync())
                 .ReturnsAsync(paymentMethods);
-            _mapperMock
-                .Setup(m => m.Map<IEnumerable<GetPaymentMethod>>(supportedMethods))
-                .Returns(mappedMethods);
 
             // Act
             var result = await paymentMethodService.GetPaymentMethodsAsync();

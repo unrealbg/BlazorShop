@@ -23,6 +23,7 @@ namespace BlazorShop.Web.Authentication
             var sanitizedPath = Sanitize(relativePath);
 
             if (string.IsNullOrWhiteSpace(sanitizedPath)
+                || !IsSafeReturnPath(sanitizedPath)
                 || string.Equals(sanitizedPath, Constant.Cart.Name, StringComparison.OrdinalIgnoreCase))
             {
                 return isAdmin ? "/admin" : "/account";
@@ -38,6 +39,15 @@ namespace BlazorShop.Web.Authentication
             }
 
             return normalizedPath;
+        }
+
+        // Browsers read a backslash as a slash and drop control characters, so "\host" would leave the site.
+        // The authentication pages would sign the user out again or loop back to the sign-in page.
+        private static bool IsSafeReturnPath(string path)
+        {
+            return !path.Any(character => character == '\\' || char.IsControl(character))
+                && Uri.TryCreate($"https://local.invalid/{path}", UriKind.Absolute, out var target)
+                && !target.AbsolutePath.StartsWith("/authentication", StringComparison.OrdinalIgnoreCase);
         }
 
         private static string Sanitize(string? relativePath)

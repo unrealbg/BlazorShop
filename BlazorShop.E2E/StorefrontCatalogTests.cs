@@ -29,7 +29,7 @@ public sealed class StorefrontCatalogTests(E2EApplicationFixture application) : 
                 Assert.NotNull(response);
                 Assert.Equal(200, response.Status);
                 Assert.Equal("noindex, follow", response.Headers["x-robots-tag"]);
-                if (width < 981)
+                if (width <= 1259)
                 {
                     await page.Locator(".bs-v2-mobile-nav > summary").ClickAsync();
                     await page.Locator(".bs-v2-mobile-nav nav").GetByRole(AriaRole.Link, new() { Name = "Catalog", Exact = true }).ClickAsync();

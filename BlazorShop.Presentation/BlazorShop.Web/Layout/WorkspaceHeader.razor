@@ -68,8 +68,7 @@
     [Parameter]
     public RenderFragment? MobilePanelActions { get; set; }
 
-    private RenderFragment BrandContent => @<a href="@BrandHref" class="bs-workspace-header__brand inline-flex shrink-0 flex-col leading-none select-none">
-        <span class="text-sm font-extrabold tracking-wider">BLAZORSHOP</span>
-        <span class="mt-1 text-[10px] text-neutral-400">@ModeLabel</span>
+    private RenderFragment BrandContent => @<a href="@BrandHref" class="bs-workspace-header__brand inline-flex shrink-0 items-center gap-2 leading-none select-none">
+        <BrandMark Tag="@ModeLabel" />
     </a>;
 }

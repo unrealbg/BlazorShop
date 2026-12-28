@@ -53,6 +53,7 @@ namespace BlazorShop.Web
             builder.Services.AddSingleton<IAuthenticatedClientStateCleaner, AuthenticatedClientStateCleaner>();
             builder.Services.AddSingleton<EmailChangeConfirmationState>();
             builder.Services.AddBrowserSessionCoordination();
+            builder.Services.AddSingleton<IAuthUiHintService, AuthUiHintService>();
             builder.Services.AddScoped<IAuthenticationSessionBootstrapper, AuthenticationSessionBootstrapper>();
             builder.Services.AddScoped<IAuthenticationSessionEventPublisher, AuthenticationSessionEventPublisher>();
             builder.Services.AddScoped<IAuthenticationSessionSyncService, AuthenticationSessionSyncService>();
@@ -87,6 +88,7 @@ namespace BlazorShop.Web
 
             var host = builder.Build();
             await host.Services.GetRequiredService<IAuthenticationSessionBootstrapper>().RestoreAsync();
+            await host.Services.GetRequiredService<IAuthUiHintService>().StartAsync();
             await host.RunAsync();
         }
 

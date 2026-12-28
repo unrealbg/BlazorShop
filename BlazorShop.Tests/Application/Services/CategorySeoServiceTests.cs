@@ -9,7 +9,6 @@ namespace BlazorShop.Tests.Application.Services
     using BlazorShop.Domain.Contracts;
     using BlazorShop.Domain.Contracts.CategoryPersistence;
     using BlazorShop.Domain.Entities;
-    using BlazorShop.Tests.TestUtilities;
 
     using Moq;
 
@@ -38,7 +37,6 @@ namespace BlazorShop.Tests.Application.Services
             _service = new CategorySeoService(
                 _categoryRepository.Object,
                 _categoryReadRepository.Object,
-                AutoMapperTestFactory.CreateMapper(),
                 slugService,
                 _transactionManager.Object,
                 _seoRedirectAutomationService.Object,

@@ -1,5 +1,6 @@
 namespace BlazorShop.Infrastructure.Data.Configurations.Admin
 {
+    using BlazorShop.Domain.Constants;
     using BlazorShop.Domain.Entities;
 
     using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,28 @@ namespace BlazorShop.Infrastructure.Data.Configurations.Admin
     {
         public void Configure(EntityTypeBuilder<AdminSettings> builder)
         {
+            builder.ToTable("AdminSettings", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_AdminSettings_StandardShippingFee_NonNegative",
+                    "\"StandardShippingFee\" >= 0");
+                table.HasCheckConstraint(
+                    "CK_AdminSettings_FreeShippingThreshold_Positive",
+                    "\"FreeShippingThreshold\" IS NULL OR \"FreeShippingThreshold\" > 0");
+            });
+
+            // The database defaults serve existing rows and an older API that does not know the columns.
+            // ValueGeneratedNever makes EF always send its own value, so 0 and null are stored as given.
+            builder.Property(settings => settings.StandardShippingFee)
+                .HasPrecision(18, 2)
+                .HasDefaultValue(ShippingConstraints.DefaultStandardShippingFee)
+                .ValueGeneratedNever();
+
+            builder.Property(settings => settings.FreeShippingThreshold)
+                .HasPrecision(18, 2)
+                .HasDefaultValue(ShippingConstraints.DefaultFreeShippingThreshold)
+                .ValueGeneratedNever();
+
             builder.Property(settings => settings.StoreName)
                 .HasMaxLength(160)
                 .IsRequired();

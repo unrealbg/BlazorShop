@@ -126,7 +126,7 @@ public sealed class BankTransferConfigurationHttpTests(PostgreSqlFixture databas
             Assert.Equal(settings.Beneficiary.Trim(), info.Beneficiary);
             Assert.Equal(settings.BankName.Trim(), info.BankName);
             Assert.Equal(settings.AdditionalInfo, info.AdditionalInfo);
-            Assert.Equal(25m, info.Amount);
+            Assert.Equal(29.99m, info.Amount);
             Assert.Equal("EUR", info.Currency);
             Assert.Equal(result.Payload.OrderReference, info.Reference);
         }
@@ -360,6 +360,7 @@ public sealed class BankTransferConfigurationHttpTests(PostgreSqlFixture databas
         {
             PaymentMethodId = methodId ?? PaymentMethodIds.BankTransfer,
             Carts = [new CartLineRequest(productId, null, quantity)],
+            ShippingAddress = BlazorShop.Testing.TestShippingAddress.Create(),
         });
         return await api.SendRawAsync(request);
     }
@@ -384,7 +385,7 @@ public sealed class BankTransferConfigurationHttpTests(PostgreSqlFixture databas
         var order = await db.Orders.SingleAsync();
         Assert.Equal(OrderPaymentMethod.BankTransfer, order.PaymentMethod);
         Assert.Equal(OrderPaymentStatus.Pending, order.PaymentStatus);
-        Assert.Equal(25m, order.TotalAmount);
+        Assert.Equal((25m, 4.99m, 29.99m), (order.SubtotalAmount, order.ShippingAmount, order.TotalAmount));
         Assert.Equal("EUR", order.Currency);
         Assert.Single(await db.OrderLines.ToListAsync());
         Assert.Equal(InventoryReservationStatus.Reserved, (await db.InventoryReservations.SingleAsync()).Status);
