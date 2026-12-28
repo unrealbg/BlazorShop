@@ -1,5 +1,7 @@
 namespace BlazorShop.Domain.Entities
 {
+    using BlazorShop.Domain.Constants;
+
     public class AdminSettings
     {
         public Guid Id { get; set; } = Guid.NewGuid();
@@ -25,6 +27,11 @@ namespace BlazorShop.Domain.Entities
         public bool AutoConfirmPaidOrders { get; set; }
 
         public string OrderReferencePrefix { get; set; } = "BS";
+
+        public decimal StandardShippingFee { get; set; } = ShippingConstraints.DefaultStandardShippingFee;
+
+        /// <summary>Subtotal from which shipping is free; null disables the threshold.</summary>
+        public decimal? FreeShippingThreshold { get; set; } = ShippingConstraints.DefaultFreeShippingThreshold;
 
         public string SmtpHost { get; set; } = string.Empty;
 

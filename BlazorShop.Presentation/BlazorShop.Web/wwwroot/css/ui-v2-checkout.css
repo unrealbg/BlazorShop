@@ -13,6 +13,8 @@
 .v2-checkout-summary dd { font-weight: 700; white-space: nowrap; }
 .v2-checkout-summary dd, .v2-checkout-lines td:is([data-label="Price"], [data-label="Total"]) { font-variant-numeric: tabular-nums; }
 .v2-checkout-total { border-top: 1px solid var(--obs-border); padding-top: 18px; font-size: 1.15rem; font-weight: 700; }
+.v2-checkout-shipping-hint { color: var(--obs-ink-secondary); font-size: .85rem; }
+.v2-checkout-shipping-hint:empty { display: none; }
 .v2-checkout-lines { width: 100%; border-collapse: collapse; font-size: .83rem; }
 .v2-checkout-lines th { padding: 10px 8px; color: var(--obs-ink-secondary); text-align: left; border-bottom: 1px solid var(--obs-border); font-size: .74rem; font-weight: 600; }
 .v2-checkout-lines td { padding: 18px 8px; border-bottom: 1px solid var(--obs-border); vertical-align: middle; }

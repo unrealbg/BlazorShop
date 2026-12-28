@@ -35,7 +35,7 @@ namespace BlazorShop.Application.Services.Payment
                     PaymentMethod = o.PaymentMethod.ToString(),
                     FulfillmentStatus = o.FulfillmentStatus.ToString(),
                     TotalAmount = o.TotalAmount,
-                    SubtotalAmount = o.SubtotalAmount,
+                    SubtotalAmount = OrderAmounts.Subtotal(o),
                     DiscountAmount = o.DiscountAmount,
                     ShippingAmount = o.ShippingAmount,
                     TaxAmount = o.TaxAmount,

@@ -241,6 +241,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Options.Create(new CommerceOptions { Currency = "EUR" }),
                 Options.Create(new StripeOptions()),
                 new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
+                BlazorShop.Testing.TestShippingPolicy.NoFee,
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
 
             var result = await orchestrator.CheckoutAsync(
@@ -822,6 +823,7 @@ namespace BlazorShop.Tests.Infrastructure.PostgreSql
                 Options.Create(new CommerceOptions { Currency = "EUR" }),
                 Options.Create(new StripeOptions()),
                 new BlazorShop.Application.Validations.Payment.CheckoutValidator(),
+                BlazorShop.Testing.TestShippingPolicy.NoFee,
                 Mock.Of<ILogger<CheckoutOrchestrator>>());
         }
 

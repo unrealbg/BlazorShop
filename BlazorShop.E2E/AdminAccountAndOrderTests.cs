@@ -33,7 +33,7 @@ public sealed partial class AdminOperationsTests
             await Button(Page.Locator("main"), "Expand All").ClickAsync();
             await Button(Page.Locator("main"), "Details").ClickAsync();
             await Expect(Dialog).ToContainTextAsync(data.VariantSku);
-            await Expect(Dialog).ToContainTextAsync("62.50");
+            await Expect(Dialog.GetByTestId("order-totals")).ToHaveTextAsync(new Regex(@"^\s*Subtotal\s*EUR 62\.50\s*Shipping\s*Free\s*Total\s*EUR 62\.50\s*$"));
             await Expect(Dialog.GetByTestId("order-shipping-address")).ToHaveTextAsync("No shipping address recorded");
             await CaptureWidthsAsync("order-details");
             await Button(Dialog, "Close").Last.ClickAsync();

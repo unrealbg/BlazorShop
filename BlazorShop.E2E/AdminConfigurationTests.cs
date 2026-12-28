@@ -80,6 +80,26 @@ public sealed partial class AdminOperationsTests
             await SaveAndCheckAsync("Save Orders", "admin/settings/orders");
             Assert.Equal("UIREG", (await ReadApiAsync("admin/settings")).GetProperty("orders").GetProperty("orderReferencePrefix").GetString());
             await CaptureWidthsAsync("settings-orders");
+            await Button(Page.Locator("main"), "Shipping").ClickAsync();
+            var fee = Page.GetByLabel("Standard shipping fee (€)", new() { Exact = true });
+            var threshold = Page.GetByLabel("Free shipping threshold (€, optional)", new() { Exact = true });
+            await fee.FillAsync("-1");
+            await Button(Page.Locator("main"), "Save Shipping").ClickAsync();
+            await Expect(Page.Locator("main .validation-message")).ToHaveCountAsync(1);
+            await fee.FillAsync("5.50");
+            await threshold.FillAsync("0");
+            await Button(Page.Locator("main"), "Save Shipping").ClickAsync();
+            await Expect(Page.Locator("main .validation-message")).ToHaveTextAsync("Enter 0.01 to 1,000,000, or leave empty.");
+            // The message goes away as the field loses focus to the button; the click must still land.
+            await threshold.FillAsync(string.Empty);
+            await SaveAndCheckAsync("Save Shipping", "admin/settings/shipping");
+            var shipping = (await ReadApiAsync("admin/settings")).GetProperty("shipping");
+            Assert.Equal(5.50m, shipping.GetProperty("standardShippingFee").GetDecimal());
+            Assert.Equal(JsonValueKind.Null, shipping.GetProperty("freeShippingThreshold").ValueKind);
+            await threshold.FillAsync("80");
+            await SaveAndCheckAsync("Save Shipping", "admin/settings/shipping");
+            Assert.Equal(80m, (await ReadApiAsync("admin/settings")).GetProperty("shipping").GetProperty("freeShippingThreshold").GetDecimal());
+            await CaptureWidthsAsync("settings-shipping");
             await Button(Page.Locator("main"), "Notifications").ClickAsync();
             await Page.GetByLabel("SMTP host").FillAsync("smtp.example.test");
             await Page.GetByLabel("From email").FillAsync("browser@example.test");
@@ -102,6 +122,7 @@ public sealed partial class AdminOperationsTests
                 {
                     await RestoreApiAsync("admin/settings/store", baseline.Value.GetProperty("store"));
                     await RestoreApiAsync("admin/settings/orders", baseline.Value.GetProperty("orders"));
+                    await RestoreApiAsync("admin/settings/shipping", baseline.Value.GetProperty("shipping"));
                     await RestoreApiAsync("admin/settings/notifications", baseline.Value.GetProperty("notifications"));
                 }
             }

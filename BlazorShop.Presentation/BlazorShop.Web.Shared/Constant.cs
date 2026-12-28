@@ -85,6 +85,7 @@
             public const string Checkout = "cart/checkout";
             public const string Name = "my-cart";
             public const string GetUserOrders = "cart/user/orders";
+            public const string ShippingPolicy = "cart/shipping-policy";
         }
 
         public static class Administration
@@ -116,6 +117,7 @@
             public const string Base = "admin/settings";
             public const string Store = "admin/settings/store";
             public const string Orders = "admin/settings/orders";
+            public const string Shipping = "admin/settings/shipping";
             public const string Notifications = "admin/settings/notifications";
         }
 

@@ -227,6 +227,14 @@ namespace BlazorShop.Infrastructure.Demo
                 copyCommand.CommandText = $"INSERT INTO pg_temp.{quotedTable} SELECT * FROM public.{quotedTable};";
                 await copyCommand.ExecuteNonQueryAsync(cancellationToken);
             }
+
+            // Every workspace starts from the default shipping policy, whatever the live store charges.
+            await using var shippingCommand = connection.CreateCommand();
+            shippingCommand.CommandText = """
+                UPDATE pg_temp."AdminSettings"
+                SET "StandardShippingFee" = DEFAULT, "FreeShippingThreshold" = DEFAULT;
+                """;
+            await shippingCommand.ExecuteNonQueryAsync(cancellationToken);
         }
 
         private async Task ProvisionUsersAsync(DemoSessionContext context, CancellationToken cancellationToken)

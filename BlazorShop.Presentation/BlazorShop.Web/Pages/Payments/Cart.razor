@@ -87,9 +87,39 @@
             <aside class="v2-checkout-panel v2-checkout-summary" aria-labelledby="summary-heading">
                 <h2 id="summary-heading">Order summary</h2>
                 <dl>
-                    <div><dt>Subtotal</dt><dd>@CartGrandTotalDisplay</dd></div>
-                    <div class="v2-checkout-total"><dt>Total</dt><dd>@CartGrandTotalDisplay</dd></div>
+                    <div><dt>Subtotal</dt><dd class="obs-num" data-testid="checkout-subtotal">@CartSubtotalDisplay</dd></div>
+                    <div>
+                        <dt>Shipping</dt>
+                        <dd class="obs-num" data-testid="checkout-shipping">
+                            @if (ShippingFee == 0m)
+                            {
+                                <span class="v2-free-badge">Free</span>
+                            }
+                            else
+                            {
+                                @(ShippingFee is { } fee ? Money(fee) : _isShippingPolicyLoading ? "Loading..." : "Unavailable")
+                            }
+                        </dd>
+                    </div>
+                    <div class="v2-checkout-total"><dt>Total</dt><dd class="obs-num" data-testid="checkout-total">@CartGrandTotalDisplay</dd></div>
                 </dl>
+                <p class="v2-checkout-shipping-hint" aria-live="polite" data-testid="free-shipping-hint">
+                    @if (FreeShippingRemaining is > 0m and var remaining)
+                    {
+                        <text>Add <span class="obs-num">@Money(remaining)</span> more for free shipping.</text>
+                    }
+                    else if (FreeShippingRemaining is not null)
+                    {
+                        <text>You qualify for free shipping!</text>
+                    }
+                </p>
+                @if (!string.IsNullOrWhiteSpace(_shippingPolicyError))
+                {
+                    <div role="alert" class="v2-checkout-notice v2-checkout-error">
+                        <p>@_shippingPolicyError</p>
+                        <button type="button" class="bs-button bs-button-secondary" @onclick="LoadShippingPolicyAsync">Retry shipping cost</button>
+                    </div>
+                }
                 @if (!string.IsNullOrWhiteSpace(_paymentMethodsError))
                 {
                     <div role="alert" class="v2-checkout-notice v2-checkout-error">
@@ -99,13 +129,13 @@
                 }
                 <AuthorizeView>
                     <Authorized>
-                        <button type="submit" form="@ShippingAddressForm.FormId" class="bs-button bs-button-primary v2-full" disabled="@(IsAdminWithoutCustomerRole(context.User) || HasUnavailableCartLines || _isSavingCart || _isPaymentMethodsLoading || !string.IsNullOrWhiteSpace(_paymentMethodsError) || _processingMethodId.HasValue)">@(_isPaymentMethodsLoading ? "Loading payment methods..." : "Checkout")</button>
+                        <button type="submit" form="@ShippingAddressForm.FormId" class="bs-button bs-button-primary v2-full" disabled="@(IsAdminWithoutCustomerRole(context.User) || HasUnavailableCartLines || _isSavingCart || _isPaymentMethodsLoading || !string.IsNullOrWhiteSpace(_paymentMethodsError) || _shippingPolicy is null || _processingMethodId.HasValue)">@(_isPaymentMethodsLoading ? "Loading payment methods..." : "Checkout")</button>
                     </Authorized>
                     <NotAuthorized>
                         <button type="button" class="bs-button bs-button-primary v2-full" @onclick="() => Checkout()">Checkout</button>
                     </NotAuthorized>
                 </AuthorizeView>
-                <p class="v2-muted v2-small">Prices and availability are checked again when you submit your order.</p>
+                <p class="v2-muted v2-small">Prices, shipping and availability are checked again when you submit your order.</p>
             </aside>
         </div>
     }

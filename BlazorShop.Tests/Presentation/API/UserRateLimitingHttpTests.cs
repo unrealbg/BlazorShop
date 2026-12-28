@@ -306,6 +306,7 @@ namespace BlazorShop.Tests.Presentation.API
                 builder.Services.AddSingleton(authentication.Object);
                 builder.Services.AddSingleton(emailChange.Object);
                 builder.Services.AddSingleton(Mock.Of<IOrderQueryService>());
+                builder.Services.AddSingleton(Mock.Of<IShippingPolicyProvider>());
                 builder.Services.AddSingleton(Mock.Of<IOrderTrackingService>());
                 builder.Services.AddAuthentication(HeaderAuthenticationHandler.SchemeName)
                     .AddScheme<AuthenticationSchemeOptions, HeaderAuthenticationHandler>(HeaderAuthenticationHandler.SchemeName, null);

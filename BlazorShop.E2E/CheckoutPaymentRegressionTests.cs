@@ -21,6 +21,10 @@ public sealed partial class CheckoutPaymentTests
             {
                 await LoginCheckoutAsync(data);
                 await SetCartAsync(data);
+                await Expect(Page.GetByTestId("checkout-subtotal")).ToHaveTextAsync("€ 62.50");
+                await Expect(Page.GetByTestId("checkout-shipping")).ToHaveTextAsync("€ 4.99");
+                await Expect(Page.GetByTestId("checkout-total")).ToHaveTextAsync("€ 67.49");
+                await Expect(Page.GetByTestId("free-shipping-hint")).ToHaveTextAsync("Add € 37.50 more for free shipping.");
                 await OpenPaymentAsync();
                 await using var methodResponse = await Context.APIRequest.GetAsync(new Uri(application.ApiBaseUrl, "api/payment/methods").ToString());
                 Assert.Equal(200, methodResponse.Status);
@@ -92,7 +96,7 @@ public sealed partial class CheckoutPaymentTests
                     Assert.Equal(OrderStatus.Confirmed, order.OrderStatus);
                     Assert.Equal(OrderPaymentStatus.Pending, order.PaymentStatus);
                     Assert.Equal(FulfillmentStatus.NotStarted, order.FulfillmentStatus);
-                    Assert.Equal(data.VariantPrice * 2, order.TotalAmount);
+                    Assert.Equal((62.50m, 4.99m, 67.49m), (order.SubtotalAmount, order.ShippingAmount, order.TotalAmount));
                     var address = TestShippingAddress.Create();
                     Assert.Equal(
                         (address.RecipientName, address.Phone, address.AddressLine1, address.AddressLine2, address.City, address.PostalCode, address.Country, address.Notes),

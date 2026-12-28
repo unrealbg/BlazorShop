@@ -86,13 +86,7 @@
                     </table>
                 </div>
 
-                <div class="mt-4 grid grid-cols-2 gap-2 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 sm:grid-cols-5">
-                    <div>Subtotal: <span class="obs-num">@SelectedOrder.Currency @SelectedOrder.SubtotalAmount.ToString("F2")</span></div>
-                    <div>Discount: <span class="obs-num">@SelectedOrder.Currency @SelectedOrder.DiscountAmount.ToString("F2")</span></div>
-                    <div>Shipping: <span class="obs-num">@SelectedOrder.Currency @SelectedOrder.ShippingAmount.ToString("F2")</span></div>
-                    <div>Tax: <span class="obs-num">@SelectedOrder.Currency @SelectedOrder.TaxAmount.ToString("F2")</span></div>
-                    <div class="font-semibold">Total: <span class="obs-num">@SelectedOrder.Currency @SelectedOrder.TotalAmount.ToString("F2")</span></div>
-                </div>
+                <OrderTotals Order="SelectedOrder" />
 
                 <section class="v2-box mt-6 text-sm" aria-labelledby="order-shipping-heading">
                     <div id="order-shipping-heading" class="v2-label">Shipping address</div>

@@ -66,7 +66,8 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
                     new ServiceResponse<CheckoutResult>(true) { Payload = typedResult }));
             var controller = new CartController(
                 orchestrator.Object,
-                Mock.Of<IOrderQueryService>())
+                Mock.Of<IOrderQueryService>(),
+                Mock.Of<IShippingPolicyProvider>())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -102,7 +103,8 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
             var orchestrator = new Mock<ICheckoutOrchestrator>();
             var controller = new CartController(
                 orchestrator.Object,
-                Mock.Of<IOrderQueryService>())
+                Mock.Of<IOrderQueryService>(),
+                Mock.Of<IShippingPolicyProvider>())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -195,7 +197,8 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
         {
             return new CartController(
                 orchestrator,
-                Mock.Of<IOrderQueryService>())
+                Mock.Of<IOrderQueryService>(),
+                Mock.Of<IShippingPolicyProvider>())
             {
                 ControllerContext = new ControllerContext
                 {
@@ -222,7 +225,8 @@ namespace BlazorShop.Tests.Presentation.API.Controllers
 
             var controller = new CartController(
                 Mock.Of<ICheckoutOrchestrator>(),
-                orderQueryService.Object)
+                orderQueryService.Object,
+                Mock.Of<IShippingPolicyProvider>())
             {
                 ControllerContext = new ControllerContext
                 {

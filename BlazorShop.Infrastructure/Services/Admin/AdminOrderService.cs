@@ -419,7 +419,7 @@ namespace BlazorShop.Infrastructure.Services.Admin
                     PaymentMethod = order.PaymentMethod.ToString(),
                     FulfillmentStatus = order.FulfillmentStatus.ToString(),
                     TotalAmount = order.TotalAmount,
-                    SubtotalAmount = order.SubtotalAmount,
+                    SubtotalAmount = OrderAmounts.Subtotal(order),
                     DiscountAmount = order.DiscountAmount,
                     ShippingAmount = order.ShippingAmount,
                     TaxAmount = order.TaxAmount,

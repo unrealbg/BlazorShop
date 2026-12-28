@@ -103,6 +103,12 @@ checkout_request() {
             -H 'Content-Type: application/json' --data-binary @- "$REHEARSAL_WEB_URL/api/cart/checkout"
 }
 
+order_amounts() {
+    scalar postgres "
+        SELECT to_char(\"SubtotalAmount\", 'FM999999990.00'), to_char(\"ShippingAmount\", 'FM999999990.00'), to_char(\"TotalAmount\", 'FM999999990.00')
+        FROM \"Orders\" WHERE \"Id\" = '$1';"
+}
+
 check_upgraded_checkout() {
     local token key order first second
     login_user "$USER_EMAIL" "$USER_PASSWORD" "$RUNTIME_DIR/checkout-session" "$REHEARSAL_WEB_URL"
@@ -118,6 +124,8 @@ check_upgraded_checkout() {
     assert_equal "$VARIANT_ID|REHEARSAL-US10-BLUE|31.25|6" "$(scalar postgres "
         SELECT \"ProductVariantId\", \"SkuSnapshot\", to_char(\"UnitPrice\", 'FM999999990.00'), \"Quantity\"
         FROM \"OrderLines\" WHERE \"OrderId\" = '$order';")" "new order persists purchase snapshot and variant identity"
+    # Default settings after the upgrade: 4.99 per order, free from 100.00. Six units qualify, one does not.
+    assert_equal "187.50|0.00|187.50" "$(order_amounts "$order")" "order above the default threshold ships free"
     assert_equal 1 "$(scalar postgres "SELECT \"Stock\" FROM \"ProductVariants\" WHERE \"Id\" = '$VARIANT_ID';")" \
         "idempotent checkout consumes stock only once"
 
@@ -134,6 +142,8 @@ check_upgraded_checkout() {
                (SELECT COUNT(*) FROM \"OrderLines\" WHERE \"ProductVariantId\" = '$VARIANT_ID'),
                (SELECT COUNT(*) FROM \"InventoryReservations\" WHERE \"ProductVariantId\" = '$VARIANT_ID');")" \
         "overselling check leaves exactly two new orders and reservations and zero stock"
+    order="$(jq -er 'select(.success) | .payload.orderId' "$(grep -lx 200 "$RUNTIME_DIR/stock-a.status" "$RUNTIME_DIR/stock-b.status" | sed 's/status$/json/')")"
+    assert_equal "31.25|4.99|36.24" "$(order_amounts "$order")" "order below the default threshold is charged the standard shipping fee"
 }
 
 check_upgraded_outbox() {

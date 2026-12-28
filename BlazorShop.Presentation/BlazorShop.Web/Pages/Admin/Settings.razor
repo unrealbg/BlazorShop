@@ -87,6 +87,29 @@
                         </div>
                     </EditForm>
                     break;
+                case SettingsTab.Shipping:
+                    <EditForm Model="_shipping" OnValidSubmit="SaveShippingAsync" novalidate>
+                        <DataAnnotationsValidator />
+                        <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                            <div>
+                                <label class="mb-1 block v2-label" for="admin-settings-shipping-fee">Standard shipping fee (@ShippingCurrency)</label>
+                                <InputNumber id="admin-settings-shipping-fee" class="obs-num" @bind-Value="_shipping.StandardShippingFee" min="0" step="0.01" inputmode="decimal" aria-describedby="admin-settings-shipping-fee-help" />
+                                <p id="admin-settings-shipping-fee-help" class="mt-1 text-sm v2-muted">Added to every order below the threshold. Enter 0 for free shipping on all orders.</p>
+                                <div class="v2-message-slot"><ValidationMessage For="() => _shipping.StandardShippingFee" /></div>
+                            </div>
+                            <div>
+                                <label class="mb-1 block v2-label" for="admin-settings-shipping-threshold">Free shipping threshold (@ShippingCurrency, optional)</label>
+                                <InputNumber id="admin-settings-shipping-threshold" class="obs-num" @bind-Value="_shipping.FreeShippingThreshold" min="0.01" step="0.01" inputmode="decimal" aria-describedby="admin-settings-shipping-threshold-help" />
+                                <p id="admin-settings-shipping-threshold-help" class="mt-1 text-sm v2-muted">Orders with this subtotal or more ship free. Leave empty to disable.</p>
+                                <div class="v2-message-slot"><ValidationMessage For="() => _shipping.FreeShippingThreshold" /></div>
+                            </div>
+                        </div>
+                        <div class="mt-4 rounded border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">Changes apply to new orders only. Existing orders keep the amounts they were placed with.</div>
+                        <div class="bs-action-row mt-6 justify-end">
+                            <button class="bs-button bs-button-primary disabled:opacity-60" disabled="@_isSaving" type="submit">@(_isSaving ? "Saving..." : "Save Shipping")</button>
+                        </div>
+                    </EditForm>
+                    break;
                 case SettingsTab.Notifications:
                     <EditForm Model="_notifications" OnValidSubmit="SaveNotificationsAsync">
                         <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -122,6 +145,7 @@
     private AdminSettingsModel _settings = new();
     private UpdateStoreSettings _store = new();
     private UpdateOrderSettings _orders = new();
+    private UpdateShippingSettings _shipping = new();
     private UpdateNotificationSettings _notifications = new();
     private bool _isLoading;
     private bool _isSaving;
@@ -163,6 +187,11 @@
             AutoConfirmPaidOrders = _settings.Orders.AutoConfirmPaidOrders,
             OrderReferencePrefix = _settings.Orders.OrderReferencePrefix,
         };
+        _shipping = new UpdateShippingSettings
+        {
+            StandardShippingFee = _settings.Shipping.StandardShippingFee,
+            FreeShippingThreshold = _settings.Shipping.FreeShippingThreshold,
+        };
         _notifications = new UpdateNotificationSettings
         {
             SmtpHost = _settings.Notifications.SmtpHost,
@@ -181,6 +210,14 @@
     private async Task SaveOrdersAsync()
     {
         await SaveAsync(() => AdminSettingsService.UpdateOrdersAsync(_orders), payload => _settings.Orders = payload);
+    }
+
+    // Both amounts are charged in the commerce currency, which is configured outside the admin API.
+    private string ShippingCurrency => _settings.Shipping.Currency == "EUR" ? "€" : _settings.Shipping.Currency;
+
+    private async Task SaveShippingAsync()
+    {
+        await SaveAsync(() => AdminSettingsService.UpdateShippingAsync(_shipping), payload => _settings.Shipping = payload);
     }
 
     private async Task SaveNotificationsAsync()
@@ -222,6 +259,7 @@
         {
             SettingsTab.Store => "Store",
             SettingsTab.Orders => "Orders",
+            SettingsTab.Shipping => "Shipping",
             SettingsTab.Notifications => "Notifications",
             SettingsTab.System => "System",
             _ => tab.ToString(),
@@ -232,6 +270,7 @@
     {
         Store,
         Orders,
+        Shipping,
         Notifications,
         System,
     }

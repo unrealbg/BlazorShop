@@ -39,6 +39,13 @@ namespace BlazorShop.API.Controllers
             return result.Success ? Ok(result) : ToFailureResult(result);
         }
 
+        [HttpPut("shipping")]
+        public async Task<IActionResult> UpdateShipping([FromBody] UpdateShippingSettingsDto request)
+        {
+            var result = await _adminSettingsService.UpdateShippingAsync(request);
+            return result.Success ? Ok(result) : ToFailureResult(result);
+        }
+
         [HttpPut("notifications")]
         public async Task<IActionResult> UpdateNotifications([FromBody] UpdateNotificationSettingsDto request)
         {

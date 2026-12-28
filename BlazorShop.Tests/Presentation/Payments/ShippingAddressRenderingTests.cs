@@ -78,6 +78,57 @@ public sealed class ShippingAddressRenderingTests
         Assert.Contains("Runner", html, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("80", "4.99", "100", "€ 4.99", "€ 84.99", "Add € 20.00 more for free shipping.")]
+    [InlineData("99.99", "4.99", "100", "€ 4.99", "€ 104.98", "Add € 0.01 more for free shipping.")]
+    [InlineData("100", "4.99", "100", "Free", "€ 100.00", "You qualify for free shipping!")]
+    [InlineData("500", "4.99", null, "€ 4.99", "€ 504.99", "")]
+    [InlineData("10", "0", "100", "Free", "€ 10.00", "")] // nothing to earn when shipping is always free
+    public async Task Checkout_ShowsSubtotalShippingTotal_AndTheFreeShippingNotice(
+        string price, string fee, string? threshold, string shipping, string total, string hint)
+    {
+        var policy = new ShippingPolicy(Number(fee), threshold is null ? null : Number(threshold), "EUR");
+
+        var html = await RenderCheckoutAsync(QueryResult<UserProfileModel>.Succeeded(Profile), price: Number(price), policy: QueryResult<ShippingPolicy>.Succeeded(policy));
+
+        Assert.Equal($"€ {Number(price):F2}", Text(html, "checkout-subtotal", "dd"));
+        Assert.Equal(shipping, Text(html, "checkout-shipping", "dd"));
+        Assert.Equal(shipping == "Free", html.Contains("v2-free-badge", StringComparison.Ordinal));
+        Assert.Equal(total, Text(html, "checkout-total", "dd"));
+        Assert.Equal(hint, Text(html, "free-shipping-hint", "p"));
+        Assert.DoesNotMatch("<button type=\"submit\"[^>]* disabled[^>]*>Checkout</button>", html);
+    }
+
+    [Fact]
+    public async Task Checkout_WithoutAShippingCost_ShowsNoTotalAndCannotContinue()
+    {
+        var html = await RenderCheckoutAsync(QueryResult<UserProfileModel>.Succeeded(Profile), policy: QueryResult<ShippingPolicy>.Failed("Unavailable"));
+
+        Assert.Equal("Unavailable", Text(html, "checkout-shipping", "dd"));
+        Assert.Equal("Unavailable", Text(html, "checkout-total", "dd"));
+        Assert.Contains("Retry shipping cost", html, StringComparison.Ordinal);
+        Assert.Matches("<button type=\"submit\"[^>]* disabled[^>]*>Checkout</button>", html);
+    }
+
+    [Theory]
+    [InlineData("4.99", "0", "0", "Subtotal EUR 20.00 Shipping EUR 4.99 Total EUR 24.99")]
+    [InlineData("0", "0", "0", "Subtotal EUR 20.00 Shipping Free Total EUR 20.00")]
+    [InlineData("4.99", "3", "2", "Subtotal EUR 20.00 Discount -EUR 3.00 Shipping EUR 4.99 Tax EUR 2.00 Total EUR 23.99")]
+    public async Task OrderDetails_BreakTheTotalDown(string shipping, string discount, string tax, string expected)
+    {
+        var order = Order(null);
+        order.SubtotalAmount = 20m;
+        order.ShippingAmount = Number(shipping);
+        order.DiscountAmount = Number(discount);
+        order.TaxAmount = Number(tax);
+        order.TotalAmount = 20m - order.DiscountAmount + order.ShippingAmount + order.TaxAmount;
+        await using var renderer = CustomerOrdersRenderer(order);
+
+        var html = await renderer.RenderAsync<Orders>((nameof(Orders.Id), order.Id));
+
+        Assert.Equal(expected, Text(html, "order-totals", "dl"));
+    }
+
     [Fact]
     public async Task AddressForm_InvalidSubmitShowsFieldMessages_AndACorrectedOneClearsThemAndContinues()
     {
@@ -266,6 +317,15 @@ public sealed class ShippingAddressRenderingTests
         Assert.DoesNotContain(Fallback, html, StringComparison.Ordinal);
     }
 
+    private static decimal Number(string value) => decimal.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Text(string html, string testId, string tag)
+    {
+        var element = Assert.Single(Regex.Matches(html, $"<{tag}[^>]* data-testid=\"{testId}\"[^>]*>(.*?)</{tag}>", RegexOptions.Singleline));
+        var text = System.Net.WebUtility.HtmlDecode(Regex.Replace(element.Groups[1].Value, "<(/?)(span|text)[^>]*>|<[^>]+>", match => match.Groups[2].Success ? "" : " "));
+        return Regex.Replace(text, "\\s+", " ").Trim();
+    }
+
     private static string InputValue(string html, string id)
     {
         var input = Assert.Single(Regex.Matches(html, $"<input[^>]* id=\"{id}\"[^>]*>|<input id=\"{id}\"[^>]*>")).Value;
@@ -319,16 +379,20 @@ public sealed class ShippingAddressRenderingTests
         return await renderer.RenderAsync<Profile>();
     }
 
-    private static async Task<string> RenderCheckoutAsync(QueryResult<UserProfileModel>? profile, bool throws = false)
+    private static async Task<string> RenderCheckoutAsync(
+        QueryResult<UserProfileModel>? profile, bool throws = false, decimal price = 10m, QueryResult<ShippingPolicy>? policy = null)
     {
         var product = Guid.NewGuid();
         var cookies = new Mock<IBrowserCookieStorageService>();
         cookies.Setup(service => service.GetAsync("my-cart")).ReturnsAsync($"[{{\"ProductId\":\"{product}\",\"Quantity\":1}}]");
         var products = new Mock<IProductService>();
         products.Setup(service => service.GetByIdAsync(product)).ReturnsAsync(
-            QueryResult<GetProduct>.Succeeded(new GetProduct { Id = product, Name = "Runner", Price = 10m, Quantity = 5 }));
+            QueryResult<GetProduct>.Succeeded(new GetProduct { Id = product, Name = "Runner", Price = price, Quantity = 5 }));
         var methods = new Mock<IPaymentMethodService>();
         methods.Setup(service => service.GetPaymentMethods()).ReturnsAsync(QueryResult<IEnumerable<GetPaymentMethod>>.Succeeded([]));
+        var checkout = new Mock<ICartService>();
+        checkout.Setup(service => service.GetShippingPolicyAsync())
+            .ReturnsAsync(policy ?? QueryResult<ShippingPolicy>.Succeeded(new ShippingPolicy(4.99m, 100m, "EUR")));
         var authentication = new Mock<IAuthenticationService>();
         var setup = authentication.Setup(service => service.GetProfile());
         if (throws)
@@ -348,6 +412,7 @@ public sealed class ShippingAddressRenderingTests
             services.AddSingleton(cookies.Object);
             services.AddSingleton(products.Object);
             services.AddSingleton(methods.Object);
+            services.AddSingleton(checkout.Object);
             services.AddSingleton(authentication.Object);
             services.AddSingleton<IQueryFailureNotifier>(new QueryFailureNotifier(Mock.Of<INotificationService>()));
         });

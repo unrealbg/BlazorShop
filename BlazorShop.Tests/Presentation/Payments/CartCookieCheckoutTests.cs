@@ -3,6 +3,7 @@ namespace BlazorShop.Tests.Presentation.Payments
     using System.Net;
     using System.Reflection;
 
+    using BlazorShop.Domain.Contracts.Payment;
     using BlazorShop.Web.Components.Search;
     using BlazorShop.Web.Pages.Payments;
     using BlazorShop.Web.Services;
@@ -119,6 +120,9 @@ namespace BlazorShop.Tests.Presentation.Payments
             var cart = new Cart();
             var methods = new Mock<IPaymentMethodService>();
             methods.Setup(service => service.GetPaymentMethods()).ReturnsAsync(QueryResult<IEnumerable<GetPaymentMethod>>.Succeeded([]));
+            var checkout = new Mock<ICartService>();
+            checkout.Setup(service => service.GetShippingPolicyAsync()).ReturnsAsync(QueryResult<ShippingPolicy>.Succeeded(new ShippingPolicy(4.99m, 100m, "EUR")));
+            typeof(Cart).GetProperty("CartService", PrivateInstance)!.SetValue(cart, checkout.Object);
             typeof(Cart).GetProperty("CookieStorageService", PrivateInstance)!.SetValue(cart, cookies.Object);
             typeof(Cart).GetProperty("ProductService", PrivateInstance)!.SetValue(cart, products.Object);
             typeof(Cart).GetProperty("PaymentMethodService", PrivateInstance)!.SetValue(cart, methods.Object);

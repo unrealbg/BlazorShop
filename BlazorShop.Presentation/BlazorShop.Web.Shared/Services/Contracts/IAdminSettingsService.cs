@@ -11,6 +11,8 @@ namespace BlazorShop.Web.Shared.Services.Contracts
 
         Task<ServiceResponse<OrderSettingsModel>> UpdateOrdersAsync(UpdateOrderSettings request);
 
+        Task<ServiceResponse<ShippingSettingsModel>> UpdateShippingAsync(UpdateShippingSettings request);
+
         Task<ServiceResponse<NotificationSettingsModel>> UpdateNotificationsAsync(UpdateNotificationSettings request);
     }
 }
