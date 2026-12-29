@@ -2,460 +2,373 @@
 
 [![CI](https://github.com/unrealbg/BlazorShop/actions/workflows/ci.yml/badge.svg)](https://github.com/unrealbg/BlazorShop/actions/workflows/ci.yml)
 
-BlazorShop is an open-source, opinionated .NET 10 e-commerce starter and reference application built with ASP.NET Core, Blazor, PostgreSQL, and Microsoft Aspire. It combines a server-rendered public storefront, a Blazor WebAssembly customer/admin workspace, an ASP.NET Core Web API, production Docker deployment, and an isolated live demo.
+BlazorShop is an open-source, opinionated .NET 10 e-commerce starter and reference application built with ASP.NET Core, Blazor, PostgreSQL and .NET Aspire. It combines a server-rendered public storefront, a Blazor WebAssembly customer and admin workspace, an ASP.NET Core Web API, a Docker deployment and an isolated live demo.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/storefront-home.webp"><img src="docs/screenshots/storefront-home.webp" alt="Storefront home page with navigation, search and a featured product"></a><br>
+      <sub>Storefront home</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/storefront-product.webp"><img src="docs/screenshots/storefront-product.webp" alt="Product page with image, price, size selector and available variants"></a><br>
+      <sub>Product page with price and variants</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/checkout-shipping.webp"><img src="docs/screenshots/checkout-shipping.webp" alt="Checkout with cart, shipping address and an order summary that shows the shipping fee and the amount left for free shipping"></a><br>
+      <sub>Checkout with address, shipping fee and free-shipping hint</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/admin-dashboard.webp"><img src="docs/screenshots/admin-dashboard.webp" alt="Admin dashboard with revenue, order counts and sales charts"></a><br>
+      <sub>Admin dashboard</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/admin-products.webp"><img src="docs/screenshots/admin-products.webp" alt="Admin product list with thumbnails, prices and stock"></a><br>
+      <sub>Admin products by category</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/admin-orders.webp"><img src="docs/screenshots/admin-orders.webp" alt="Admin orders with a dialog for carrier, tracking number, fulfillment status and admin note"></a><br>
+      <sub>Admin orders: tracking, status and admin note</sub>
+    </td>
+  </tr>
+</table>
+
+More screens are in [Screenshots](#screenshots).
 
 ## Table of Contents
-- [Introduction](#introduction)
 - [Who Is It For?](#who-is-it-for)
-- [Project Status](#project-status)
+- [Architecture](#architecture)
 - [Features](#features)
-- [Current Limitations](#current-limitations)
-- [Technologies Used](#technologies-used)
+- [Screenshots](#screenshots)
+- [Live Demo](#live-demo)
 - [Requirements](#requirements)
 - [Getting Started](#getting-started)
-- [Project Structure](#project-structure)
-- [API & Docs](#api--docs)
-- [Screenshots](#screenshots)
+- [Tests](#tests)
+- [Production Deployment](#production-deployment)
+- [Project Status and Limitations](#project-status-and-limitations)
+- [Documentation](#documentation)
 - [Contributing](#contributing)
-- [Browser E2E Tests](#browser-e2e-tests)
-- [Demo](#demo)
 - [License](#license)
-- [Acknowledgements](#acknowledgements)
 
-## Introduction
-BlazorShop is designed as both a working shop application and a reusable reference for modern .NET commerce projects. It provides a server-rendered public storefront, a secure ASP.NET Core Web API backend, and a separate Blazor WebAssembly workspace for customer and administrator flows.
-
-The repository includes catalog management, product variants, cart and checkout, Stripe/Cash on Delivery/Bank Transfer payment flows, order tracking, SEO tooling, an operational admin area, PostgreSQL persistence, Aspire orchestration, observability, CI, and production Docker deployment.
-
-### Who Is It For?
+## Who Is It For?
 - Developers looking for a practical .NET 10 / Blazor e-commerce starter or reference architecture.
-- Small/medium businesses that want to bootstrap a .NET-based online shop and adapt it to their own requirements.
-- Developers exploring ASP.NET Core, Blazor Web App, Blazor WebAssembly, EF Core, PostgreSQL, Aspire, and layered application architecture in a non-trivial project.
+- Small and medium businesses that want to bootstrap a .NET-based online shop and adapt it to their own requirements.
+- Developers exploring ASP.NET Core, Blazor, EF Core, PostgreSQL, Aspire and layered architecture in a non-trivial project.
 
-## Project Status
-The UI v2 integration through PR #127 is merged, including public static SSR catalog/search. Commerce/security issues #87–#95 are closed: explicit administrator bootstrap, variant-preserving checkout, immutable order snapshots, atomic inventory reservations, authoritative order-first checkout, idempotency, Stripe reconciliation, lifecycle separation and the legacy archive are implemented and covered by automated regressions.
+## Architecture
 
-Release readiness is tracked separately in #128. The [2026-11-01 RC audit](docs/rc-readiness/2026-11-01/README.md) records the exact audited commit, functional evidence, defects, unverified operational gates and an **RC NO-GO** decision. A live demo or green PR checks do not establish production readiness.
+```mermaid
+flowchart LR
+    Visitor([Visitor]) --> Storefront["BlazorShop.Storefront<br/>Blazor SSR"]
+    User([Customer / Admin]) --> Web["BlazorShop.Web<br/>Blazor WebAssembly + Nginx"]
+    Storefront --> API["BlazorShop.API<br/>ASP.NET Core 10"]
+    Web --> API
+    API --> DB[("PostgreSQL 16")]
+    API -.-> Stripe([Stripe])
+    API -.-> SMTP([SMTP])
+```
 
-Current priorities include fail-closed bank configuration, transactional email reliability (#52), hosting/CSP hardening (#26), measured accessibility/performance work (#31/#42), and a current-target routing/provider/recovery rehearsal. Each fix requires its own reviewed scope; optional features remain in the issue backlog.
+The API follows Clean Architecture: the domain has no infrastructure dependencies, application services own the use cases, and entity/DTO mapping is explicit C# code with no mapping library.
 
-Additional production/UX work remains tracked in GitHub Issues. The issue tracker is treated as the current implementation backlog; README features describe what exists on `master`, not planned functionality.
+| Project | Responsibility |
+|---|---|
+| `BlazorShop.Domain` | Entities, contracts and order lifecycle rules |
+| `BlazorShop.Application` | DTOs, use cases, validation and explicit mappers |
+| `BlazorShop.Infrastructure` | EF Core, repositories, Identity, email, payments and demo workspaces |
+| `BlazorShop.Presentation/BlazorShop.API` | Web API, authentication, rate limiting and runtime configuration |
+| `BlazorShop.Presentation/BlazorShop.Storefront` | Server-rendered public shop, SEO metadata and cart |
+| `BlazorShop.Presentation/BlazorShop.Web` | WebAssembly workspace for accounts, checkout and administration |
+| `BlazorShop.Presentation/BlazorShop.Web.Shared` | Client models and services shared by the workspace |
+| `BlazorShop.AppHost`, `BlazorShop.ServiceDefaults` | .NET Aspire orchestration, telemetry, health checks and HTTP resilience |
+| `BlazorShop.Tests`, `BlazorShop.E2E`, `BlazorShop.StagingRehearsal` | Unit and integration, browser, and upgrade/restore tests |
+
+**Main technologies:** .NET 10, ASP.NET Core Identity, EF Core 10 with Npgsql, FluentValidation, Stripe, Serilog, OpenTelemetry, Swagger/OpenAPI, Tailwind CSS, xUnit, Playwright, Docker and Nginx.
 
 ## Features
-- Authentication & Authorization
-  - ASP.NET Core Identity, JWT access tokens, refresh-token flow
-  - Email confirmation, password change, profile update
-  - Role-based access (Admin/User)
-  - Lockout and guarded administrative user-management flows
-  - Isolated customer and administrator demo sessions with reset-on-logout/expiry behavior
-- Catalog Management
-  - Categories, products, product variants, SKU/size/stock data, image upload
-  - Product search/typeahead UI
-  - Admin inventory overview with low/out-of-stock filtering and product/variant stock updates
-- Public SEO Storefront
-  - Server-rendered product and category routes (`/product/{slug}` and `/category/{slug}`)
-  - Public `/catalog` with native GET search, six supported sorts, category filtering and pagination; legacy WebAssembly search remains available
-  - Published-only public catalog exposure and route-based metadata rendering
-  - `/sitemap.xml` and `/robots.txt` for the published route surface
-- Cart & Checkout
-  - Persistent cart, quantity updates, totals
-  - Multiple payment methods: Stripe (card), Cash on Delivery, Bank Transfer
-  - Bank transfer instructions via email with order reference
-- Orders & Tracking
-  - One authoritative `Orders`/`OrderLines` persistence model for customer/admin history, with immutable purchase-time snapshots
-  - Admin order management
-  - Shipping status, carrier tracking number and tracking URL updates
-- Newsletter
-  - Email subscription with welcome email
-- Admin Area
-  - Dashboard, products, categories, variants, orders, users, inventory, SEO, redirects, settings, and audit log
-  - User role editing, lock/unlock, email confirmation, password-change requirement flag, and guarded admin safety checks
-  - Operational store/order/notification settings without exposing SMTP passwords or API secrets
-  - Admin audit trail for sensitive catalog, SEO, redirect, order, user, settings, and inventory operations
-- Developer Experience & Operations
-  - OpenAPI/Swagger and Serilog logging
-  - OpenTelemetry logging, metrics, and tracing with optional OTLP export
-  - Microsoft Aspire AppHost orchestration and service discovery
-  - Standard server-side HTTP resilience defaults and health checks
-  - Automated unit/service/infrastructure tests and GitHub Actions CI
-  - Modern UI with Tailwind-style classes, toast notifications, and Chart.js
-  - Production Docker Compose deployment with separate Storefront, Web, API, and PostgreSQL services
-  - Explicit deployment-only initial administrator bootstrap command
-  - Configurable CORS, rate limiting, forwarded headers, HSTS/HTTPS behavior, and refresh-token cookie policy
 
-## Current Limitations
-These are known areas being actively hardened; see the linked issues for the source-of-truth acceptance criteria.
+**Storefront and SEO**
+- Server-rendered home, catalog, category and product pages with clean slugs (`/category/{slug}`, `/product/{slug}`)
+- Search, sorting, category filtering and pagination that work without JavaScript
+- Per-page metadata, structured data, managed redirects, `/sitemap.xml` and `/robots.txt`
 
-- **Release gates (#128):** implemented commerce contracts and passing isolated regressions do not replace a verified production-like installation, recovery rehearsal, external provider lifecycle and owner approval. See the [audit findings and evidence](docs/rc-readiness/2026-11-01/README.md).
-- **Bank configuration and email delivery:** the audit reproduces unsafe fallback bank instructions under missing settings and SMTP-dependent registration rollback. Durable email recovery remains open in #52; these findings have not been fixed by documentation changes.
-- **Security/session policy:** refresh eligibility, atomic rotation and demo/session isolation are implemented. Already issued ordinary access JWTs retain their existing two-hour validity; immediate revocation needs a separate decision. Final proxy trust, unified routing and production observation provisioning remain separate work.
-- **Public catalog indexing:** new catalog/search URLs initially use `noindex,follow` and stay out of the sitemap. Product/category SEO remains available; enabling unfiltered catalog indexing needs a separate reviewed policy.
-- **Accessibility/performance:** sampled responsive/keyboard checks pass, but measured contrast/list-semantics defects and unverified production budgets remain. No full accessibility or cross-browser layout certification is claimed.
-- **Merchant/provider suitability:** merchant identity, bank ownership, legal content, delivery/fulfillment scope and real provider configuration require owner verification. Current presentation assumes EUR; this is not a complete multi-currency or shipping-address implementation.
-- **Legacy checkout archive (#95):** old checkout-history rows are retained losslessly as an operational archive that is deliberately outside runtime order history; see [the archive policy and cutover procedure](docs/legacy-checkout-archive.md).
+**Checkout, shipping and payments**
+- Persistent cart with product variants, and server-side price and stock checks at checkout
+- Shipping address per order, prefilled from the customer profile
+- Configurable shipping fee with an optional free-shipping threshold
+- Stripe card payments, cash on delivery and bank transfer; each method appears only when it is configured
+- Idempotent checkout, stock reservations and immutable order snapshots
+- Background reconciliation of abandoned Stripe checkouts, and a **Payment Events** queue for payments that need an operator
 
-## Technologies Used
-- .NET 10, ASP.NET Core Web API
-- Blazor Web App (server-rendered public storefront)
-- Blazor WebAssembly (customer/admin workspace and existing interactive client)
-- Entity Framework Core 10 + PostgreSQL
-- ASP.NET Core Identity
-- FluentValidation
-- Serilog
-- OpenTelemetry
-- Microsoft Aspire AppHost / ServiceDefaults
-- Stripe integration
-- Swashbuckle (Swagger/OpenAPI)
-- xUnit, Moq and ASP.NET Core/Aspire testing infrastructure
-- Docker / Docker Compose
+**Customer account**
+- Registration with email confirmation, profile and default shipping address
+- Order history with status, totals, address and tracking
+- Password change, and email change that takes effect only after the new address is confirmed
 
-## Requirements
-- .NET 10 SDK compatible with the repository `global.json`
-  - The repository currently pins SDK `10.0.107` with `rollForward: latestPatch`.
-  - Container builds use `mcr.microsoft.com/dotnet/sdk:10.0.405-noble` and run on `mcr.microsoft.com/dotnet/aspnet:10.0.16-noble`; MCR publishes no `10.0.1xx` SDK image with the 10.0.16 runtime, and the Dockerfiles do not consume `global.json`.
-- Docker Desktop or another compatible container runtime (recommended for `BlazorShop.AppHost` and `compose.production.yml`)
-- PostgreSQL if you run the API outside the AppHost-provisioned or Docker Compose database
-- Modern WebAssembly-capable browser for the Web workspace
-- Optional external configuration depending on enabled features:
-  - Stripe Secret Key + Webhook Secret
-  - SMTP credentials
-  - Bank-transfer account details
+**Admin back office**
+- Dashboard, products, variants, categories, inventory, users, SEO, redirects and settings
+- Orders with a separate order, payment and fulfillment status, tracking details, internal notes and cancellation of unpaid card and bank-transfer orders
+- Audit log for sensitive changes, and protection against removing the last administrator
 
-## Getting Started
-1) Clone the repository
+**Isolated demo workspace**
+- One-click customer and administrator sessions, each with a private temporary copy of the shop
+- Demo sessions never reach Stripe, SMTP or the shared shop data
 
-   ```bash
-   git clone https://github.com/unrealbg/BlazorShop.git
-   cd BlazorShop
-   ```
-
-2) Configure the API
-
-For local development, use `appsettings` overrides and preferably `dotnet user-secrets` for secrets.
-
-- API configuration: `BlazorShop.Presentation/BlazorShop.API/appsettings.json`
-- Production reference: `docs/production.appsettings.example.json`
-- Storefront production reference: `docs/storefront.production.appsettings.example.json`
-
-Core values commonly required:
-- `ConnectionStrings:DefaultConnection`
-- `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`
-- `Stripe:Enabled`, `Stripe:SecretKey`, `Stripe:WebhookSecret`
-- `Commerce:Currency` (required store currency; currently supports `EUR`, `GBP`, and `USD`)
-- `BankTransfer:Iban`, `BankTransfer:Beneficiary`, `BankTransfer:BankName`, `BankTransfer:AdditionalInfo`
-- `EmailSettings:From`, `DisplayName`, `SmtpServer`, `Port`, `UseSsl`, `Username`, `Password`
-
-Strict registration confirmation uses a transactional outbox and bounded background delivery.
-SMTP failure does not delete a committed account. See [confirmation delivery and recovery](docs/registration-confirmation-outbox.md)
-for Identity token expiry, resend limits, disabled-email behavior and migration/rollback precautions.
-
-Bank Transfer is optional and disabled by default. The API advertises it only when IBAN,
-beneficiary and bank name pass the shared server validation; direct fresh checkouts are
-also rejected when configuration is invalid. `AdditionalInfo` is optional. IBAN validation
-checks generic structure and MOD-97, not bank existence or merchant ownership. Merchant
-details require independent owner verification. See [the configuration guard review](docs/bank-transfer-configuration-guard.md)
-for normalization, placeholder rejection and durable replay/recovery behavior.
-
-Production configuration also includes Identity confirmation requirements and runtime settings for CORS, forwarded headers, health endpoints, HSTS/HTTPS behavior, refresh-token cookies, and rate limiting. Use the production example/runbook rather than copying local-development defaults into production.
-
-Tip: keep secrets out of source control via environment variables, deployment secrets, or `dotnet user-secrets` for local development.
-
-3) Database
-
-The API currently applies EF Core migrations automatically on startup.
-
-You can also apply migrations manually from the solution root:
-
-   ```bash
-   dotnet ef database update --project BlazorShop.Infrastructure --startup-project BlazorShop.Presentation/BlazorShop.API
-   ```
-
-4) Bootstrap the initial administrator
-
-Public registration always creates a normal `User` account. On a fresh deployment, supply `AdminBootstrap:Email`, `AdminBootstrap:Password`, and `AdminBootstrap:FullName` through environment variables, deployment secrets, or local user-secrets, then run the deployment-only command:
-
-   ```bash
-   dotnet run --project BlazorShop.Presentation/BlazorShop.API -- --bootstrap-admin
-   ```
-
-The command applies pending migrations, creates an email-confirmed `Admin`, and exits without starting the HTTP server. It refuses to run when an administrator or an account with the configured email already exists. Remove the bootstrap credentials from the active deployment configuration after the command succeeds. See `docs/production-runbook.md` for environment-variable and Docker Compose examples.
-
-5) Run the app
-
-Using the AppHost is the recommended local orchestration path:
-
-   ```bash
-   dotnet run --project BlazorShop.AppHost
-   ```
-
-Or run projects separately:
-
-   ```bash
-   dotnet run --project BlazorShop.Presentation/BlazorShop.API
-   dotnet run --project BlazorShop.Presentation/BlazorShop.Storefront
-   dotnet run --project BlazorShop.Presentation/BlazorShop.Web
-   ```
-
-Default dev URLs (may vary by environment):
-- API: https://localhost:7094
-- Storefront: ASP.NET Core Kestrel/AppHost-assigned URL
-- Web: https://localhost:7258
-- The Storefront and Web clients call the API at `https://localhost:7094/api/` by default unless overridden in configuration.
-
-Runtime notes:
-- Standalone Storefront serves its own static assets such as `/css/site.css` and `/favicon.svg`.
-- Standalone and AppHost Storefront runs expose crawl documents at `/sitemap.xml` and `/robots.txt` for the published public route surface.
-- With the API unavailable, static informational Storefront pages such as `/about-us`, `/privacy`, `/faq`, and `/terms` still return `200`, while catalog-backed routes such as `/`, `/new-releases`, `/todays-deals`, `/category/{slug}`, and `/product/{slug}` return `503`.
-- With the API available, Storefront slug routes return `200` for published content and `404` for unknown slugs.
-- AppHost is the easiest way to verify the full local stack because it runs API + Storefront + Web together and exposes the Aspire development experience.
-
-5) Tests
-
-   ```bash
-   dotnet test BlazorShop.sln -c Release
-   ```
-
-The existing automated test suite covers application services, authentication, payment/cart behavior, repositories/infrastructure and migration/model consistency. The separate Chromium suite exercises the real Storefront-to-Web checkout-start flow; see [Browser E2E Tests](#browser-e2e-tests).
-
-## Browser E2E Tests
-
-`BlazorShop.E2E` uses Microsoft.Playwright, the existing Aspire AppHost and a disposable PostgreSQL 16 database to exercise navigation, product and variant cart behavior, persistence after reload, anonymous login handoff, UI login and authenticated checkout start. Browser installation, local commands, CI behavior and diagnostic artifacts are documented in [docs/browser-e2e.md](docs/browser-e2e.md).
-
-## Project Structure
-- **BlazorShop.Domain** – Core entities and contracts
-- **BlazorShop.Application** – DTOs, application services, validations
-- **BlazorShop.Infrastructure** – EF Core, repositories, Identity, email, payments, persistence/infrastructure services
-- **BlazorShop.Presentation/BlazorShop.API** – ASP.NET Core Web API controllers and runtime configuration
-- **BlazorShop.Presentation/BlazorShop.Storefront** – Server-rendered Blazor Web App public storefront
-- **BlazorShop.Presentation/BlazorShop.Web** – Blazor WebAssembly customer/admin workspace and existing interactive client
-- **BlazorShop.Presentation/BlazorShop.Web.Shared** – Shared Web client models/services
-- **BlazorShop.AppHost** – Microsoft Aspire local orchestrator for API + Storefront + Web + PostgreSQL
-- **BlazorShop.ServiceDefaults** – Shared Aspire defaults for telemetry, health checks, service discovery, and HTTP resilience
-- **BlazorShop.Tests** – Automated unit/service/infrastructure tests
-- **BlazorShop.E2E** – Isolated Playwright Chromium tests for the real checkout-start browser flow
-
-## API & Docs
-- Swagger UI is available when the API runs in Development at `/swagger`.
-- CORS is configuration-driven; loopback origins are allowed for Development while production origins are explicit.
-- Health endpoints, rate limiting, forwarded headers, HSTS/HTTPS behavior and refresh-token cookie policy are configuration-driven.
-- Production deployment references:
-  - `docs/production-runbook.md`
-  - `docs/dependency-security.md`
-  - `docs/production.appsettings.example.json`
-  - `docs/storefront.production.appsettings.example.json`
-  - `compose.production.yml`
+**Security hardening**
+- Short-lived access tokens bound to the account security stamp, so a lock or role change invalidates them
+- Atomic refresh-token rotation with replay detection and an absolute session lifetime
+- Content Security Policy and security headers on the workspace
+- Rate limits per client, per user and per storefront visitor, so one visitor cannot use up the limit of others
+- Optional least-privilege PostgreSQL role (`blazorshop_app`) for the API instead of the database superuser
 
 ## Screenshots
-Captured from the live production demo on 4 August 2026. Source files live in
-`docs/screenshots/`, with route and viewport metadata in
-`docs/screenshots/manifest.json`.
+The main screens are at the top of this page. Open a group below for the rest. All of them come from a local stack with the bundled sample catalog and synthetic customers, orders and payment events.
 
-### Public Storefront
+<details>
+<summary><strong>Storefront &amp; Checkout</strong> (2 screenshots)</summary>
+
 <table>
   <tr>
-    <td align="center">
-      <img src="docs/screenshots/storefront-home.png" width="260" alt="Public storefront home page"/><br>
-      <small>Storefront Home</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/storefront-catalog.webp"><img src="docs/screenshots/storefront-catalog.webp" alt="Catalog page with a filter panel and product cards"></a><br>
+      <sub>Catalog with search, category filter and sorting</sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/storefront-new-releases.png" width="260" alt="Public storefront new releases page"/><br>
-      <small>New Releases</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/storefront-todays-deals.png" width="260" alt="Public storefront today's deals page"/><br>
-      <small>Today's Deals</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/storefront-category-sneakers.png" width="260" alt="Public storefront category page"/><br>
-      <small>Category</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/storefront-product-metro-runner.png" width="260" alt="Public storefront product detail page"/><br>
-      <small>Product Detail</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/storefront-cart.png" width="260" alt="Public storefront cart page"/><br>
-      <small>Cart</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/storefront-about.png" width="260" alt="Public storefront about page"/><br>
-      <small>About</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/storefront-customer-service.png" width="260" alt="Public storefront customer service page"/><br>
-      <small>Customer Service</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/storefront-faq.png" width="260" alt="Public storefront FAQ page"/><br>
-      <small>FAQ</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/storefront-account-menu.png" width="260" alt="Public storefront account menu"/><br>
-      <small>Account Menu</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/storefront-mobile-menu.png" width="150" alt="Public storefront mobile menu"/><br>
-      <small>Mobile Menu</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/checkout-payment.webp"><img src="docs/screenshots/checkout-payment.webp" alt="Dialog with credit card, cash on delivery and bank transfer payment methods"></a><br>
+      <sub>Payment choice: card (Stripe), cash on delivery or bank transfer</sub>
     </td>
   </tr>
 </table>
 
-### Account and Access
+</details>
+
+<details>
+<summary><strong>Customer Account &amp; Demo</strong> (4 screenshots)</summary>
+
 <table>
   <tr>
-    <td align="center">
-      <img src="docs/screenshots/web-workspace-entry.png" width="260" alt="Workspace access entry page"/><br>
-      <small>Workspace Access</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/auth-login-demo.webp"><img src="docs/screenshots/auth-login-demo.webp" alt="Sign-in form with customer demo and administrator demo buttons"></a><br>
+      <sub>Sign-in page with the demo workspace buttons</sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/auth-login.png" width="260" alt="Sign in page"/><br>
-      <small>Sign In</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/auth-register.png" width="260" alt="Register page"/><br>
-      <small>Register</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/account-orders.webp"><img src="docs/screenshots/account-orders.webp" alt="Customer order history with order, payment and fulfillment status"></a><br>
+      <sub>Order history with status and tracking</sub>
     </td>
   </tr>
   <tr>
-    <td align="center">
-      <img src="docs/screenshots/account-dashboard.png" width="260" alt="Customer account dashboard"/><br>
-      <small>Account Dashboard</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/account-profile-address.webp"><img src="docs/screenshots/account-profile-address.webp" alt="Profile form with contact details and a default shipping address"></a><br>
+      <sub>Profile and default shipping address</sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/account-orders.png" width="260" alt="Customer account orders page"/><br>
-      <small>Orders</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/account-notifications.png" width="260" alt="Customer account notifications page"/><br>
-      <small>Notifications</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/account-profile.png" width="260" alt="Customer account profile page"/><br>
-      <small>Profile</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/account-settings.png" width="260" alt="Customer account settings page"/><br>
-      <small>Settings</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/account-checkout.png" width="260" alt="Customer account checkout page"/><br>
-      <small>Checkout</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/account-mobile-menu.png" width="150" alt="Customer account mobile menu"/><br>
-      <small>Mobile Menu</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/account-security.webp"><img src="docs/screenshots/account-security.webp" alt="Account settings with password change and email change forms"></a><br>
+      <sub>Password and email change</sub>
     </td>
   </tr>
 </table>
 
-### Admin Operations
+</details>
+
+<details>
+<summary><strong>Admin Back Office</strong> (4 screenshots)</summary>
+
 <table>
   <tr>
-    <td align="center">
-      <img src="docs/screenshots/admin-dashboard.png" width="260" alt="Admin operations dashboard"/><br>
-      <small>Dashboard</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/admin-categories.webp"><img src="docs/screenshots/admin-categories.webp" alt="Admin category list with edit and delete actions"></a><br>
+      <sub>Categories</sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-products.png" width="260" alt="Admin products page"/><br>
-      <small>Products</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-product-add-modal.png" width="260" alt="Admin add product modal"/><br>
-      <small>Add Product Modal</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/admin-inventory.webp"><img src="docs/screenshots/admin-inventory.webp" alt="Admin inventory with stock levels for products and variants"></a><br>
+      <sub>Inventory for products and variants</sub>
     </td>
   </tr>
   <tr>
-    <td align="center">
-      <img src="docs/screenshots/admin-categories.png" width="260" alt="Admin categories page"/><br>
-      <small>Categories</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/admin-payment-events.webp"><img src="docs/screenshots/admin-payment-events.webp" alt="Payment events list with unresolved and resolved Stripe events"></a><br>
+      <sub>Stripe payment events that need attention</sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-category-add-modal.png" width="260" alt="Admin add category modal"/><br>
-      <small>Add Category Modal</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-inventory.png" width="260" alt="Admin inventory page"/><br>
-      <small>Inventory</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/admin-orders.png" width="260" alt="Admin orders page"/><br>
-      <small>Orders</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-users.png" width="260" alt="Admin users page"/><br>
-      <small>Users</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-seo.png" width="260" alt="Admin SEO page"/><br>
-      <small>SEO</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/admin-redirects.png" width="260" alt="Admin redirects page"/><br>
-      <small>Redirects</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-settings.png" width="260" alt="Admin settings page"/><br>
-      <small>Settings</small>
-    </td>
-    <td align="center">
-      <img src="docs/screenshots/admin-audit.png" width="260" alt="Admin audit page"/><br>
-      <small>Audit</small>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/screenshots/admin-mobile-menu.png" width="150" alt="Admin mobile menu"/><br>
-      <small>Mobile Menu</small>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/admin-settings.webp"><img src="docs/screenshots/admin-settings.webp" alt="Admin shipping settings with a standard fee and a free-shipping threshold"></a><br>
+      <sub>Shipping fee and free-shipping threshold</sub>
     </td>
   </tr>
 </table>
 
-## Contributing
-1. Fork the repository.
-2. Create a feature branch:
+</details>
 
-   ```bash
-   git checkout -b feature/your-feature
-   ```
+<details>
+<summary><strong>Mobile</strong> (4 screenshots)</summary>
 
-3. Commit your changes:
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/mobile-storefront-home.webp"><img src="docs/screenshots/mobile-storefront-home.webp" width="240" alt="Storefront home page on a phone"></a><br>
+      <sub>Storefront home</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/mobile-storefront-product.webp"><img src="docs/screenshots/mobile-storefront-product.webp" width="240" alt="Product page on a phone"></a><br>
+      <sub>Product page</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/mobile-account-orders.webp"><img src="docs/screenshots/mobile-account-orders.webp" width="240" alt="Customer order history on a phone"></a><br>
+      <sub>Customer orders</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/mobile-admin-orders.webp"><img src="docs/screenshots/mobile-admin-orders.webp" width="240" alt="Admin orders on a phone"></a><br>
+      <sub>Admin orders</sub>
+    </td>
+  </tr>
+</table>
 
-   ```bash
-   git commit -m "feat: add your feature"
-   ```
+</details>
 
-4. Push and open a Pull Request.
-
-When contributing against an existing issue, use its acceptance criteria as the implementation scope and keep unrelated refactors out of the same PR where possible.
-
-## Demo
+## Live Demo
 
 - Public storefront: https://shop.unrealbg.com
 - Customer and admin workspace: https://account.unrealbg.com
-- Customer demo: `demo.user@blazorshop.local`
-- Administrator demo: `demo.admin@blazorshop.local`
-- Shared demo password: `Demo123!`
 
-Use the **Customer demo** or **Administrator demo** button on the sign-in page. Each button creates a private sandbox for that browser session. The sandbox starts with the published catalog and its own users, orders, settings, audit events, and uploads. Changes are visible in both the workspace and storefront for that session, but never reach the shared production tables.
+Open the demo options on the sign-in page and choose **Customer demo** or **Administrator demo**; no registration is needed. Each session starts with the published catalog and its own users, orders, settings and uploads. Changes are visible in the workspace and the storefront of that session only.
 
-Demo sessions use a secure cross-subdomain cookie and a session-bound JWT, expire after 30 minutes of inactivity, and are deleted immediately on sign-out. Temporary uploaded files are removed with the session. Card payments remain disabled in the public demo; the non-card checkout paths can be explored safely.
+A session expires after 30 minutes of inactivity and is deleted on sign-out. Card payments are disabled in the demo; the other payment methods can be explored safely.
+
+## Requirements
+- .NET 10 SDK `10.0.403` or a later `10.0.4xx` patch, as pinned in [`global.json`](global.json)
+- Node.js 24 with npm, the version used in CI; building the Web project restores its packages and compiles Tailwind CSS
+- Docker Desktop or another compatible container runtime, for Aspire, Docker Compose and the PostgreSQL and browser tests
+- Optional: Stripe keys, SMTP credentials and bank account details for the features that use them
+
+## Getting Started
+
+```bash
+git clone https://github.com/unrealbg/BlazorShop.git
+cd BlazorShop
+```
+
+### Option A: .NET Aspire (recommended for development)
+
+Set a signing key once. It stays in user secrets, outside the repository:
+
+```bash
+dotnet user-secrets set "Jwt:Key" "<random value, at least 64 characters>" --project BlazorShop.Presentation/BlazorShop.API
+dotnet run --project BlazorShop.AppHost
+```
+
+The AppHost starts PostgreSQL, the API, the Storefront and the Web workspace, and the console prints the dashboard link. In Development the API applies migrations and loads the sample catalog on startup.
+
+| Service | Default address |
+|---|---|
+| Storefront | https://localhost:18597 |
+| Web workspace | https://localhost:7258 |
+| API and Swagger UI | https://localhost:7094/swagger |
+
+### Option B: Docker Compose
+
+Create a `.env` file in the repository root and never commit it. Generate each secret separately, for example with `openssl rand -hex 48`:
+
+```dotenv
+BLAZORSHOP_DB_PASSWORD=<random value>
+BLAZORSHOP_JWT_KEY=<another random value>
+BLAZORSHOP_API_BASE_URL=http://localhost:8081
+BLAZORSHOP_CLIENT_APP_BASE_URL=http://localhost:8081
+BLAZORSHOP_STOREFRONT_BASE_URL=http://localhost:8080
+BLAZORSHOP_CART_COOKIE_DOMAIN=
+BLAZORSHOP_DEMO_COOKIE_DOMAIN=localhost
+BLAZORSHOP_EMAIL_ENABLED=false
+BLAZORSHOP_REQUIRE_CONFIRMED_ACCOUNT=false
+BLAZORSHOP_REQUIRE_CONFIRMED_EMAIL=false
+```
+
+Load the sample catalog, then start the stack:
+
+```bash
+docker compose -f compose.production.yml run --rm --build api --seed-sample-catalog
+docker compose -f compose.production.yml up -d --build
+```
+
+The storefront runs at http://localhost:8080 and the workspace at http://localhost:8081. These values are for local use only; see [Production Deployment](#production-deployment) for a real host.
+
+### Create the first administrator
+
+Public registration always creates a customer. To try the back office without an account, use the demo buttons on the sign-in page; Compose enables them by default. For a real administrator, provide `AdminBootstrap__Email`, `AdminBootstrap__Password` and `AdminBootstrap__FullName` as environment variables and run the one-time command:
+
+```bash
+docker compose -f compose.production.yml run --rm -e AdminBootstrap__Email -e AdminBootstrap__Password -e AdminBootstrap__FullName api --bootstrap-admin
+```
+
+It refuses to run when an administrator already exists. The [runbook](docs/production-runbook.md#initial-administrator-bootstrap) also covers running it without Compose.
+
+### Configuration
+
+Keep secrets in user secrets, environment variables or a secret store, never in source control.
+
+| Section | Purpose |
+|---|---|
+| `ConnectionStrings:DefaultConnection` | PostgreSQL connection; Aspire and Compose set it for you |
+| `Jwt` | Signing key, issuer and audience |
+| `Commerce:Currency` | Store currency: `EUR`, `GBP` or `USD` |
+| `Stripe` | Card payments; disabled by default |
+| `BankTransfer` | Bank transfer; offered only when the account details [pass validation](docs/bank-transfer-configuration-guard.md) |
+| `EmailSettings` | SMTP delivery, including [registration confirmations](docs/registration-confirmation-outbox.md) |
+| `Runtime` | CORS, forwarded headers, HTTPS/HSTS, cookies and rate limits |
+
+The shipping fee and the free-shipping threshold are set in the workspace under **Admin → Settings → Shipping**.
+
+## Tests
+
+```bash
+dotnet test BlazorShop.Tests/BlazorShop.Tests.csproj -c Release
+```
+
+`BlazorShop.E2E` runs the real API, Storefront and Web projects in a browser through Aspire and a disposable PostgreSQL 16 database. It needs a one-time browser installation; see [Browser end-to-end tests](docs/browser-e2e.md). `BlazorShop.StagingRehearsal` checks upgrades and backup restore; see [the rehearsal guide](docs/staging-upgrade-restore-rehearsal.md).
+
+GitHub Actions runs the unit, PostgreSQL and browser suites on pull requests.
+
+## Production Deployment
+
+[`compose.production.yml`](compose.production.yml) runs the Storefront, Web, API and PostgreSQL as separate containers behind your own TLS proxy. Before going live, read the [production runbook](docs/production-runbook.md), in particular:
+
+- [Environment variables](docs/production-runbook.md#environment-variable-mapping)
+- [Shared cart cookie domain](docs/production-runbook.md#shared-cart-cookie-domain) for a storefront and workspace on different subdomains
+- [Least-privilege database role](docs/production-runbook.md#least-privilege-database-role)
+- [Deployment checklist](docs/production-runbook.md#deployment-checklist)
+
+Set `BLAZORSHOP_DEMO_ENABLED=false` for a real shop; the Compose file enables demo sessions by default.
+
+## Project Status and Limitations
+
+BlazorShop is actively developed, and the public demo runs from this repository. The [issue tracker](https://github.com/unrealbg/BlazorShop/issues) is the backlog; this README describes only what is on `master`. Known limits:
+
+- **Shipping:** one flat fee and one free-shipping threshold for the whole shop. There are no zones, weights or carrier integrations.
+- **Currency:** one store currency, and some pages show prices with a fixed `€` sign.
+- **Payments:** refunds are made in the Stripe Dashboard. Payment Events records the outcome but does not move money.
+- **Email:** registration confirmations use a durable outbox. Broader transactional email is tracked in [#52](https://github.com/unrealbg/BlazorShop/issues/52).
+- **CSP:** the workspace still loads two assets from public CDNs ([#26](https://github.com/unrealbg/BlazorShop/issues/26)).
+- **Accessibility and performance:** no full certification is claimed ([#31](https://github.com/unrealbg/BlazorShop/issues/31), [#42](https://github.com/unrealbg/BlazorShop/issues/42)).
+- **Search indexing:** `/catalog` and search results are `noindex`; product and category pages can be indexed.
+
+Before using it for a real shop, verify your own merchant details, legal texts, payment provider setup and recovery procedure.
+
+## Documentation
+
+| Topic | Documents |
+|---|---|
+| Operations | [Production runbook](docs/production-runbook.md) · [Staging upgrade and restore rehearsal](docs/staging-upgrade-restore-rehearsal.md) · [Production recovery qualification](docs/r09-production-recovery-qualification.md) |
+| Configuration examples | [API](docs/production.appsettings.example.json) · [Storefront](docs/storefront.production.appsettings.example.json) |
+| Orders and payments | [Order, payment and fulfillment lifecycle](docs/order-lifecycle.md) · [Bank transfer validation](docs/bank-transfer-configuration-guard.md) · [Legacy checkout archive](docs/legacy-checkout-archive.md) |
+| Security | [Security policy](SECURITY.md) · [Atomic refresh rotation](docs/security/atomic-refresh-rotation.md) · [Account lockout and refresh](docs/security/account-lockout-refresh.md) · [Storefront session observation](docs/security/storefront-session-observation.md) · [Demo session isolation](docs/demo-jwt-session-isolation-review.md) · [Dependency security](docs/dependency-security.md) |
+| Testing | [Browser end-to-end tests](docs/browser-e2e.md) |
+
+## Contributing
+
+Bug reports and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) first. For an existing issue, use its acceptance criteria as the scope and keep unrelated refactoring out of the same pull request. Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
-MIT License. See the LICENSE file for details.
 
-## Acknowledgements
-- https://github.com/unrealbg – Creator and maintainer of BlazorShop.
+Released under the [MIT License](LICENSE.txt). Created and maintained by [unrealbg](https://github.com/unrealbg).
