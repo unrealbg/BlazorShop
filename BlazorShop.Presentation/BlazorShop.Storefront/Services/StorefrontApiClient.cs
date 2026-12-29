@@ -12,6 +12,8 @@ namespace BlazorShop.Storefront.Services
     using BlazorShop.Web.Shared.Models.Product;
     using BlazorShop.Web.Shared.Models.Seo;
 
+    using Polly;
+
     public class StorefrontApiClient
     {
         // Static informational pages should degrade faster than catalog-backed pages when the API is offline.
@@ -103,7 +105,7 @@ namespace BlazorShop.Storefront.Services
             {
                 return StorefrontApiResult<T>.ServiceUnavailable();
             }
-            catch (Exception exception) when (exception is HttpRequestException or JsonException or NotSupportedException)
+            catch (Exception exception) when (exception is HttpRequestException or JsonException or NotSupportedException or ExecutionRejectedException)
             {
                 return StorefrontApiResult<T>.ServiceUnavailable();
             }
@@ -132,7 +134,7 @@ namespace BlazorShop.Storefront.Services
             {
                 return StorefrontApiResult<T>.ServiceUnavailable();
             }
-            catch (Exception exception) when (exception is HttpRequestException or JsonException or NotSupportedException)
+            catch (Exception exception) when (exception is HttpRequestException or JsonException or NotSupportedException or ExecutionRejectedException)
             {
                 return StorefrontApiResult<T>.ServiceUnavailable();
             }

@@ -176,6 +176,11 @@ namespace BlazorShop.Infrastructure.Demo
             }
         }
 
+        public bool TryReserveUpload(string sessionId, long bytes)
+        {
+            return FindSession(sessionId)?.TryReserveUpload(bytes, _options.MaxUploadBytesPerSession) == true;
+        }
+
         public void RegisterUploadedFile(string sessionId, string filePath)
         {
             if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(filePath))
@@ -183,8 +188,12 @@ namespace BlazorShop.Infrastructure.Demo
                 return;
             }
 
-            var state = _sessions.Values.FirstOrDefault(item => string.Equals(item.Context.Id, sessionId, StringComparison.Ordinal));
-            state?.UploadedFiles.Add(filePath);
+            FindSession(sessionId)?.UploadedFiles.Add(filePath);
+        }
+
+        private SessionState? FindSession(string sessionId)
+        {
+            return _sessions.Values.FirstOrDefault(item => string.Equals(item.Context.Id, sessionId, StringComparison.Ordinal));
         }
 
         public async ValueTask DisposeAsync()
@@ -308,6 +317,7 @@ namespace BlazorShop.Infrastructure.Demo
         private sealed class SessionState
         {
             private int _closing;
+            private long _uploadedBytes;
             private readonly TimeSpan _lifetime;
 
             public SessionState(DemoSessionContext context, TimeSpan lifetime)
@@ -329,6 +339,22 @@ namespace BlazorShop.Infrastructure.Demo
             public void BeginClosing()
             {
                 Interlocked.Exchange(ref _closing, 1);
+            }
+
+            public bool TryReserveUpload(long bytes, long limit)
+            {
+                long used;
+                do
+                {
+                    used = Interlocked.Read(ref _uploadedBytes);
+                    if (bytes < 0 || bytes > limit - used)
+                    {
+                        return false;
+                    }
+                }
+                while (Interlocked.CompareExchange(ref _uploadedBytes, used + bytes, used) != used);
+
+                return true;
             }
 
             public void Touch()
