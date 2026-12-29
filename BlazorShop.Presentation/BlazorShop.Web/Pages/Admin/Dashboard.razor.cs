@@ -331,7 +331,7 @@
                     labels,
                     values,
                     new ChartSeriesOptions(
-                        "Traffic (sign-ups)",
+                        "Newsletter sign-ups",
                         ChartLineColor,
                         ChartFillColor,
                         Tension: 0.3,

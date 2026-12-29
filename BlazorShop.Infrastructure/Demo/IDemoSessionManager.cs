@@ -12,6 +12,9 @@ namespace BlazorShop.Infrastructure.Demo
 
         Task CleanupExpiredAsync(CancellationToken cancellationToken = default);
 
+        /// <summary>Atomically counts an upload against the session quota; false when it does not fit or the session is unknown.</summary>
+        bool TryReserveUpload(string sessionId, long bytes);
+
         void RegisterUploadedFile(string sessionId, string filePath);
     }
 

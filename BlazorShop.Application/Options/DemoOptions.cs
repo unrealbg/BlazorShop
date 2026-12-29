@@ -10,6 +10,8 @@ namespace BlazorShop.Application.Options
 
         public int MaxConcurrentSessions { get; set; } = 20;
 
+        public long MaxUploadBytesPerSession { get; set; } = 25 * 1024 * 1024;
+
         public string CookieName { get; set; } = "blazorshop-demo-session";
 
         public string? CookieDomain { get; set; }

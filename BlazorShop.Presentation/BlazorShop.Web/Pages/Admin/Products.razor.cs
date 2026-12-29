@@ -453,99 +453,45 @@
 
         private async Task OnFileSelected(InputFileChangeEventArgs e)
         {
-            if (_isUploadingImage)
+            if (await UploadImageAsync(e.File) is not { } imageUrl)
             {
                 return;
             }
 
-            var file = e.File;
-
-            var allowedImageFormats = new List<string>
-                                          {
-                                              "image/jpeg",
-                                              "image/png",
-                                              "image/gif",
-                                              "image/bmp",
-                                              "image/webp"
-                                          };
-
-            if (!allowedImageFormats.Contains(file.ContentType))
+            if (!_addStep2)
             {
-                this.ToastService.ShowToast(
-                    level: ToastLevel.Error,
-                    message: $"Invalid file type. Only image files are allowed.",
-                    heading: "Upload Image",
-                    iconClass: ToastIcon.Error);
-                return;
+                _product.Image = imageUrl;
+            }
+            else
+            {
+                _editProduct.Image = imageUrl;
             }
 
-            _isUploadingImage = true;
-
-            try
-            {
-                var result = await this.FileUploadService.UploadFileAsync(file);
-
-                if (result.Success)
-                {
-                    if (!_addStep2)
-                    {
-                        _product.Image = result.Url;
-                    }
-                    else
-                    {
-                        _editProduct.Image = result.Url;
-                    }
-                    _previewImageUrl = result.Url;
-                }
-                else
-                {
-                    this.ToastService.ShowToast(
-                        level: ToastLevel.Error,
-                        message: "We couldn't upload the image. Try again.",
-                        heading: "Upload Image",
-                        iconClass: ToastIcon.Error);
-                }
-            }
-            catch (Exception ex)
-            {
-                this.ToastService.ShowToast(
-                    level: ToastLevel.Error,
-                    message: ex.Message,
-                    heading: "Upload Image",
-                    iconClass: ToastIcon.Error);
-            }
-            finally
-            {
-                _isUploadingImage = false;
-            }
+            _previewImageUrl = imageUrl;
         }
 
         private async Task OnEditFileSelected(InputFileChangeEventArgs e)
         {
-            if (_isUploadingImage)
+            if (await UploadImageAsync(e.File) is not { } imageUrl)
             {
                 return;
             }
 
-            var file = e.File;
+            _editProduct.Image = imageUrl;
+            _previewImageUrl = imageUrl;
+        }
 
-            var allowedImageFormats = new List<string>
-                                          {
-                                              "image/jpeg",
-                                              "image/png",
-                                              "image/gif",
-                                              "image/bmp",
-                                              "image/webp"
-                                          };
-
-            if (!allowedImageFormats.Contains(file.ContentType))
+        private async Task<string?> UploadImageAsync(IBrowserFile file)
+        {
+            if (_isUploadingImage)
             {
-                this.ToastService.ShowToast(
-                    level: ToastLevel.Error,
-                    message: $"Invalid file type. Only image files are allowed.",
-                    heading: "Upload Image",
-                    iconClass: ToastIcon.Error);
-                return;
+                return null;
+            }
+
+            if (file.ContentType is not ("image/jpeg" or "image/png" or "image/gif" or "image/bmp" or "image/webp"))
+            {
+                ShowUploadError("Invalid file type. Only image files are allowed.");
+                return null;
             }
 
             _isUploadingImage = true;
@@ -553,33 +499,35 @@
             try
             {
                 var result = await this.FileUploadService.UploadFileAsync(file);
-
                 if (result.Success)
                 {
-                    _editProduct.Image = result.Url;
-                    _previewImageUrl = result.Url;
+                    // Also replaces the message of an earlier failed attempt in the open dialog.
+                    this.ToastService.ShowSuccessToast("Image uploaded.", "Upload Image");
+                    return result.Url;
                 }
-                else
-                {
-                    this.ToastService.ShowToast(
-                        level: ToastLevel.Error,
-                        message: "We couldn't upload the image. Try again.",
-                        heading: "Upload Image",
-                        iconClass: ToastIcon.Error);
-                }
+
+                ShowUploadError(result.Message);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                this.ToastService.ShowToast(
-                    level: ToastLevel.Error,
-                    message: ex.Message,
-                    heading: "Upload Image",
-                    iconClass: ToastIcon.Error);
+                // Reading the file or sending it failed; the exception text is not meant for the admin.
+                ShowUploadError("We couldn't upload the image. Try again.");
             }
             finally
             {
                 _isUploadingImage = false;
             }
+
+            return null;
+        }
+
+        private void ShowUploadError(string message)
+        {
+            this.ToastService.ShowToast(
+                level: ToastLevel.Error,
+                message: message,
+                heading: "Upload Image",
+                iconClass: ToastIcon.Error);
         }
 
         private IEnumerable<string> GetSizeOptions(int scale) => scale switch

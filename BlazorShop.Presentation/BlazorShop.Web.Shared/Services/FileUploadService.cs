@@ -11,6 +11,8 @@
 
     public class FileUploadService : IFileUploadService
     {
+        private const string UploadFailedMessage = "We couldn't upload the image. Try again.";
+
         private readonly IHttpClientHelper _httpClientHelper;
         private readonly IApiCallHelper _apiCallHelper;
 
@@ -22,10 +24,15 @@
 
         public async Task<FileUploadResponse> UploadFileAsync(IBrowserFile file)
         {
+            if (file.Size > Constant.File.MaxUploadBytes)
+            {
+                return new FileUploadResponse(false, $"This image is too large. Max {Constant.File.MaxUploadBytes / (1024 * 1024)} MB.");
+            }
+
             var privateClient = await _httpClientHelper.GetPrivateClientAsync();
 
             using var content = new MultipartFormDataContent();
-            using var fileStream = file.OpenReadStream();
+            using var fileStream = file.OpenReadStream(Constant.File.MaxUploadBytes);
             var streamContent = new StreamContent(fileStream);
             streamContent.Headers.ContentType = new MediaTypeHeaderValue(file.ContentType);
 
@@ -42,13 +49,10 @@
 
             var result = await _apiCallHelper.ApiCallTypeCall<MultipartFormDataContent>(apiCall);
 
-            if (result != null && result.IsSuccessStatusCode)
-            {
-                var response = await _apiCallHelper.GetServiceResponse<FileUploadResponse>(result);
-                return response;
-            }
-
-            throw new Exception("File upload failed");
+            var response = await _apiCallHelper.GetQueryResult<FileUploadResponse>(result, UploadFailedMessage);
+            return response is { Success: true, Data: not null }
+                ? response.Data
+                : new FileUploadResponse(false, response.Message);
         }
     }
 }

@@ -243,11 +243,14 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             await Page.UnrouteAsync(RefreshPath);
             var refreshes = 0;
             await Context.RouteAsync(RefreshPath, async route => { Interlocked.Increment(ref refreshes); await route.ContinueAsync(); });
-            await Page.ReloadAsync();
-            await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Exact = true })).ToBeVisibleAsync();
-            Assert.Equal(0, refreshes);
-            Assert.DoesNotContain(await Context.CookiesAsync(), cookie => cookie.Name == "__Host-blazorshop-refresh");
-            await AssertMetadataOnlyAsync(other);
+            await ReloadAndWaitForSessionReadyAsync(Page, "reload after logout");
+            await AssertWithDiagnosticsAsync(Page, "sign-in after reload", async () =>
+            {
+                await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Exact = true })).ToBeVisibleAsync();
+                Assert.Equal(0, refreshes);
+                Assert.DoesNotContain(await Context.CookiesAsync(), cookie => cookie.Name == "__Host-blazorshop-refresh");
+                await AssertMetadataOnlyAsync(other);
+            });
         }
         finally { release.TrySetResult(); await application.RemoveScenarioAsync(data); }
     }
@@ -314,9 +317,12 @@ public sealed class RefreshCoordinationTests(E2EApplicationFixture application) 
             await NavigateAsync(Page, "/account/orders");
             await lost.Task.WaitAsync(TimeSpan.FromSeconds(30));
             await Page.WaitForFunctionAsync("() => JSON.parse(localStorage.getItem('blazorshop.auth-session-state')).status === 'signed-out'");
-            await Page.ReloadAsync();
-            await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Exact = true })).ToBeVisibleAsync();
-            Assert.Equal(1, refreshes);
+            await ReloadAndWaitForSessionReadyAsync(Page, "reload after lost refresh response");
+            await AssertWithDiagnosticsAsync(Page, "sign-in after reload", async () =>
+            {
+                await Expect(Page.GetByRole(AriaRole.Heading, new() { Name = "Sign in", Exact = true })).ToBeVisibleAsync();
+                Assert.Equal(1, refreshes);
+            });
         }
         finally { await application.RemoveScenarioAsync(data); }
     }
