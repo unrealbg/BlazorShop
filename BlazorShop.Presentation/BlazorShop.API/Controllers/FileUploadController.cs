@@ -18,7 +18,11 @@
         private readonly IDemoRequestContext? _demoRequestContext;
         private readonly IDemoSessionManager? _demoSessionManager;
 
-        private const long MaxFileSizeBytes = 5 * 1024 * 1024;
+        public const long MaxFileSizeBytes = 5 * 1024 * 1024;
+
+        // The multipart envelope comes on top of the file. nginx.conf allows the same size on this route.
+        public const long MaxRequestSizeBytes = 6 * 1024 * 1024;
+
         private static readonly Dictionary<string, string> AllowedExtensionsByContentType = new(StringComparer.OrdinalIgnoreCase)
         {
             ["image/jpeg"] = ".jpg",
@@ -53,7 +57,7 @@
         [HttpPost("image")]
         [Authorize(Roles = "Admin")]
         [UserRateLimit(UserRateLimitPolicies.Upload)]
-        [RequestSizeLimit(MaxFileSizeBytes)]
+        [RequestSizeLimit(MaxRequestSizeBytes)]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> UploadFile([FromForm] ImageUploadForm form)
         {
@@ -65,7 +69,7 @@
 
             if (file.Length > MaxFileSizeBytes)
             {
-                return this.BadRequest(new FileUploadResponse(false, $"File too large. Max {(MaxFileSizeBytes / (1024 * 1024))}MB.", null!));
+                return this.BadRequest(new FileUploadResponse(false, $"File too large. Max {MaxFileSizeBytes / (1024 * 1024)} MB.", null!));
             }
 
             if (!AllowedExtensionsByContentType.TryGetValue(file.ContentType, out var safeExt))
@@ -88,6 +92,12 @@
             if (isDemo && string.IsNullOrWhiteSpace(demoSessionId))
             {
                 return this.BadRequest(new FileUploadResponse(false, "Uploads are unavailable in this demo workspace.", null!));
+            }
+
+            // Reserved before the write and never given back, so parallel or aborted uploads cannot exceed the quota.
+            if (isDemo && _demoSessionManager?.TryReserveUpload(demoSessionId!, file.Length) != true)
+            {
+                return this.BadRequest(new FileUploadResponse(false, "This demo workspace has reached its image upload limit.", null!));
             }
 
             var relativeUploadsPath = isDemo ? Path.Combine("demo", demoSessionId!) : string.Empty;

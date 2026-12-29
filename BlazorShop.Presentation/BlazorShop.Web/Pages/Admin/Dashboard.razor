@@ -81,7 +81,7 @@
     <section class="bs-panel-soft mt-6">
       <div class="bs-soft-divider flex flex-col gap-4 border-b px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div class="bs-section-kicker">Sales &amp; Traffic</div>
+          <div class="bs-section-kicker">Sales &amp; newsletter sign-ups</div>
           <div class="mt-2 text-lg font-semibold">@GetMetricsRangeLabel()</div>
         </div>
         <div class="bs-toolbar-cluster text-sm">
@@ -130,10 +130,10 @@
           </article>
           <article class="bs-metric-card p-4">
             <div class="flex items-center justify-between text-sm text-neutral-500">
-              <span>Traffic</span>
+              <span>Newsletter sign-ups</span>
               <span class="uppercase tracking-wide">@_trafficSeries?.Granularity</span>
             </div>
-            <div class="v2-admin-metric obs-num">@(_trafficSeries?.Total.ToString("N0") ?? "0") visits</div>
+            <div class="v2-admin-metric obs-num">@(_trafficSeries?.Total.ToString("N0") ?? "0")</div>
             <div class="text-xs text-neutral-500">Prev: @(_trafficSeries?.PreviousTotal.ToString("N0") ?? "0")
               <span class="ml-1 font-semibold @(GetTrendClass(_trafficSeries?.TrendPercentage ?? 0))">@FormatTrend(_trafficSeries?.TrendPercentage ?? 0)</span>
             </div>

@@ -149,6 +149,9 @@
         public static class File
         {
             public const string Upload = "upload/image";
+
+            // The same limit as FileUploadController.MaxFileSizeBytes in the API.
+            public const long MaxUploadBytes = 5 * 1024 * 1024;
         }
 
         public static class Newsletter

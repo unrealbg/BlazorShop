@@ -333,6 +333,7 @@ namespace BlazorShop.Tests.Presentation.Authentication
 
             public Task EndAsync(string token, CancellationToken cancellationToken = default) => Task.CompletedTask;
             public Task CleanupExpiredAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+            public bool TryReserveUpload(string sessionId, long bytes) => throw new NotSupportedException();
             public void RegisterUploadedFile(string sessionId, string filePath) => throw new NotSupportedException();
             public ValueTask DisposeAsync() => _connection.DisposeAsync();
         }
