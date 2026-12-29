@@ -1,5 +1,6 @@
 namespace BlazorShop.E2E;
 
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using Microsoft.Playwright;
@@ -129,10 +130,25 @@ public sealed class CartCookieHostTests : PageTest
         Assert.Equal("user", hint.Value);
         AssertCartAttributes(hint, domain);
         await InvokeClientStorageAsync($"setCookie('{AuthUiHintName}', 'user', 30 / 1440)", host); // demo session: 30 minutes
-        hint = Assert.Single(await Context.CookiesAsync(), cookie => cookie.Name == AuthUiHintName);
-        Assert.InRange(hint.Expires - DateTimeOffset.UtcNow.ToUnixTimeSeconds(), 1700, 1801);
+        await AssertCookieLifetimeAsync(AuthUiHintName, 1700, 1801);
         await InvokeClientStorageAsync($"removeCookie('{AuthUiHintName}')", host);
         Assert.DoesNotContain(await Context.CookiesAsync(), cookie => cookie.Name == AuthUiHintName);
+    }
+
+    // Playwright for .NET exposes a cookie's Expires as a float, which can only hold multiples of 128 seconds
+    // for current Unix times: a 1800-second lifetime reads as 1792 or, for 8 seconds of every 128, as 1920.
+    // The storage state JSON carries the browser's exact value.
+    private async Task AssertCookieLifetimeAsync(string name, int minSeconds, int maxSeconds)
+    {
+        using var state = JsonDocument.Parse(await Context.StorageStateAsync());
+        var cookie = Assert.Single(state.RootElement.GetProperty("cookies").EnumerateArray(), item => item.GetProperty("name").GetString() == name);
+        var expires = cookie.GetProperty("expires").GetDouble();
+        var testClock = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var browserClock = await Page.EvaluateAsync<double>("() => Date.now() / 1000");
+        var lifetime = expires - testClock;
+        Assert.True(
+            lifetime >= minSeconds && lifetime <= maxSeconds,
+            FormattableString.Invariant($"Cookie '{name}' lifetime {lifetime:F3} s is outside {minSeconds}-{maxSeconds} s: raw expires={expires:F3}, test clock={testClock}, browser clock={browserClock:F3}."));
     }
 
     private async Task ServeHostsAsync(string cartDomain)
