@@ -1,5 +1,5 @@
 ARG DOTNET_SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e
-ARG NGINX_IMAGE=nginx:1.30.7-alpine@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
+ARG NGINX_IMAGE=nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 
 FROM ${DOTNET_SDK_IMAGE} AS build
 WORKDIR /src
@@ -30,8 +30,8 @@ RUN dotnet publish BlazorShop.Presentation/BlazorShop.Web/BlazorShop.Web.csproj 
 
 FROM ${NGINX_IMAGE} AS final
 
-# Service the Alpine packages that the pinned nginx base still ships unpatched (BusyBox, OpenSSL, libxml2).
-RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3 libxml2
+# Service the Alpine packages that the pinned nginx base still ships unpatched (BusyBox, zlib).
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client zlib
 
 COPY BlazorShop.Presentation/BlazorShop.Web/nginx.conf /etc/nginx/templates/default.conf.template
 COPY BlazorShop.Presentation/BlazorShop.Web/nginx-security-headers.conf /etc/nginx/snippets/blazorshop-security-headers.conf
