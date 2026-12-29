@@ -50,11 +50,12 @@ The cutover above is a historical milestone. As of 2026-12-28 production runs `4
 
 The R09 gates and the cutover checks above do not cover these later releases.
 
+Also as of 2026-12-28 (`4024c93`, #171), `BlazorShop.API` in production connects to PostgreSQL as the application role `blazorshop_app` instead of the bootstrap superuser role. The new role is not a superuser and owns only the tables in schema `public`: see [Least-privilege database role](production-runbook.md#least-privilege-database-role). This was a configuration change without new images or migrations, so the versions above still apply. The checks right after the role switch and an overnight soak check on 2026-12-29 were clean, and no rollback was needed. Traffic was low, and the checks did not include a real customer or admin sign-in or an order.
+
 ### Open post-R09 hardening
 
 These items were not part of the cutover:
 
-- **Open:** a least-privilege PostgreSQL role for the application.
 - **Open, not reverified since the cutover:** updates for the packages with fixable Medium findings in Trivy.
 - **Open, not reverified since the cutover:** alignment of the upload-size limits, which differ between the UI, the Web proxy and the API.
 
