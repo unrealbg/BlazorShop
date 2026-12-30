@@ -185,7 +185,10 @@ The WebAssembly client now keeps its checked-in production `wwwroot/appsettings.
 The repository's standard container stack is designed around a public HTTPS edge and private HTTP container-to-container hops.
 
 - Terminate TLS at the public ingress, load balancer, reverse proxy, or CDN that faces the Internet.
-- Emit HSTS only on that public HTTPS edge.
+- Emit HSTS only on public HTTPS responses, and only from one layer per host:
+  - The Storefront sends `Strict-Transport-Security: max-age=31536000` itself, without `includeSubDomains` or `preload`. It does so outside Development, when a trusted proxy (loopback or `ForwardedHeaders:KnownProxies`) reports `X-Forwarded-Proto: https`, and never for `localhost`, `127.0.0.1` or `[::1]`. Do not add HSTS for the Storefront host at the edge as well.
+  - The bundled Web container sends no HSTS. For its host, HSTS stays a separate setting of the edge.
+  - Browsers remember HSTS for a year. Rolling back the Storefront image stops the header but does not clear it from browsers that already saw it.
 - Keep the refresh-token cookie `HttpOnly` and `Secure`; the API now rotates it server-side and no longer relies on JavaScript to persist refresh tokens.
 - Keep the bundled Web container on internal HTTP only.
 - Keep `Runtime__Security__EnableHsts=false` and `Runtime__Security__EnableHttpsRedirection=false` when the API is only reachable through the internal Web proxy.
@@ -196,6 +199,8 @@ Use `Runtime__Security__RefreshTokenCookieSameSite=Strict` for the standard same
 The provided [BlazorShop.Presentation/BlazorShop.Web/nginx.conf](../BlazorShop.Presentation/BlazorShop.Web/nginx.conf) is intentionally HTTP-only for the internal hop and should not be treated as the public TLS endpoint.
 
 Its shared response security headers live in [nginx-security-headers.conf](../BlazorShop.Presentation/BlazorShop.Web/nginx-security-headers.conf), copied into the image as `/etc/nginx/snippets/blazorshop-security-headers.conf`. nginx stops inheriting server-level `add_header` directives inside any `location` that declares its own `add_header`, so every such location must `include` the snippet again. CI checks the built Web image with `scripts/verify-web-security-headers.sh` (HTML, SPA fallback, CSS/JS and 404 responses). These headers do not replace a production CSP or edge-level TLS/HSTS policy.
+
+The Storefront sends the same four headers from its own pipeline (`StorefrontResponseHeaders.ApplySecurityHeaders`), before static files, so pages, assets, redirects and the 404, 405 and 503 responses carry them. Keep the values equal in both places. `X-Frame-Options: DENY` means that no other site, including your own, can show the shop in a frame. CI checks the built Storefront image, including HSTS, with `scripts/verify-storefront-security-headers.sh`.
 
 ## Standard Container Deployment
 
@@ -331,7 +336,7 @@ Notes:
 - `Runtime__ForwardedHeaders__KnownProxies__0` and the Web service `ipv4_address` must stay aligned. If you change one, change the other in the same deployment change.
 - The compose example also sets `Runtime__ForwardedHeaders__ForwardLimit=1`; keep that value unless you intentionally add another trusted proxy hop directly in front of the API.
 - Server-rendered storefront pages read the API over the private network, so the API limits those reads per visitor (`Runtime:RateLimiting:Storefront`, 300 per minute) (per /64 network for IPv6) instead of per storefront container. The storefront names the visitor in `X-BlazorShop-Storefront-Visitor`. The API accepts that header only on a `GET` or `HEAD` whose TCP peer is an address of `Runtime:RateLimiting:Storefront:HostName` and is neither loopback nor a configured forwarded-headers proxy; from anyone else it is removed and ignored. Authentication limits never use it. If the name cannot be resolved, or the storefront reaches the API through a proxy, storefront traffic falls back to the ordinary 60 requests per minute of its address.
-- The storefront takes the visitor address from `X-Forwarded-For` only when the peer is loopback or listed in `ForwardedHeaders:KnownProxies`. The image defaults to `172.30.0.1`, the gateway of the Compose network, which is where a TLS proxy on the host connects from; set `ForwardedHeaders__KnownProxies__0` if the network changes. Bind the storefront port to loopback, as `compose.vps.yml` does. With the port open to the network, Docker can relay an outside connection from that same gateway address, and such a caller could name any visitor and so avoid the per-visitor limit of the storefront pages; the 60 and 5 per minute limits of direct API calls are not affected.
+- The storefront takes the visitor address from `X-Forwarded-For` and the public scheme from `X-Forwarded-Proto` only when the peer is loopback or listed in `ForwardedHeaders:KnownProxies`. The image defaults to `172.30.0.1`, the gateway of the Compose network, which is where a TLS proxy on the host connects from; set `ForwardedHeaders__KnownProxies__0` if the network changes. Bind the storefront port to loopback, as `compose.vps.yml` does. With the port open to the network, Docker can relay an outside connection from that same gateway address, and such a caller could name any visitor and so avoid the per-visitor limit of the storefront pages; the 60 and 5 per minute limits of direct API calls are not affected.
 - The compose example disables API-level HSTS and HTTPS redirection because the API sits behind the Web proxy. If you expose the API directly over HTTPS instead, re-enable both.
 - PayPal is not supported: the payment-method list hides the seeded PayPal row, and the former anonymous `GET /api/payment/paypal/capture` stub was removed. Adding PayPal needs a real provider integration and capture flow.
 

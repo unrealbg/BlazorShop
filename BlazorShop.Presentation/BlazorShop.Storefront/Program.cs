@@ -51,6 +51,12 @@ builder.Services.AddOptions<StorefrontPublicUrlOptions>()
     .Bind(builder.Configuration.GetSection(StorefrontPublicUrlOptions.SectionName))
     .ValidateOnStart();
 builder.Services.Configure<CartCookieOptions>(builder.Configuration.GetSection(CartCookieOptions.SectionName));
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromDays(365);
+    options.IncludeSubDomains = false;
+    options.Preload = false;
+});
 builder.Services.AddRazorComponents();
 builder.Services.AddSingleton<ISeoMetadataBuilder, SeoMetadataBuilder>();
 builder.Services.AddScoped<IStorefrontClientAppUrlResolver, StorefrontClientAppUrlResolver>();
@@ -89,14 +95,28 @@ builder.Services.AddHttpClient<StorefrontApiClient>((serviceProvider, client) =>
 
 var app = builder.Build();
 
-// Only the visitor address is taken from the proxy; scheme and host handling stay unchanged.
-var forwardedHeaders = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor, ForwardLimit = 1 };
+// The visitor address and the public scheme are taken from a trusted proxy only; host handling stays unchanged.
+var forwardedHeaders = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+    ForwardLimit = 1,
+};
 foreach (var proxy in app.Services.GetRequiredService<IOptions<StorefrontForwardedHeadersOptions>>().Value.KnownProxies)
 {
     forwardedHeaders.KnownProxies.Add(IPAddress.Parse(proxy));
 }
 app.UseForwardedHeaders(forwardedHeaders);
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
 
+// Before static files, so that every response of the pipeline carries the headers.
+app.Use((context, next) =>
+{
+    StorefrontResponseHeaders.ApplySecurityHeaders(context.Response);
+    return next(context);
+});
 app.UseStaticFiles(new StaticFileOptions
 {
     FileProvider = CreateStaticFileProvider(app.Environment),
