@@ -1,6 +1,6 @@
 # R09 production recovery qualification
 
-The R09 production cutover is **COMPLETE**. Production moved from the baseline below to `8253a5ae0e050fe062e58d38ccde4f24c4b1b711` on 2026-12-23: see [Production cutover](#production-cutover-2026-12-23). Later releases have since replaced that version: see [Current production state](#current-production-state-2026-12-28). The owner had accepted both gates below as **PASS** before it. Any later deployment, rollback or infrastructure change needs its own owner approval. The hosted rehearsal uses synthetic data, localhost edge traffic and reconstructed baseline images. Gate 2 used a real production backup and the archived production images.
+The R09 production cutover is **COMPLETE**. Production moved from the baseline below to `8253a5ae0e050fe062e58d38ccde4f24c4b1b711` on 2026-12-23: see [Production cutover](#production-cutover-2026-12-23). Later releases have since replaced that version, and the hardening items left open after the cutover are closed: see [Current production state](#current-production-state-2026-12-30). The owner had accepted both gates below as **PASS** before it. Any later deployment, rollback or infrastructure change needs its own owner approval. The hosted rehearsal uses synthetic data, localhost edge traffic and reconstructed baseline images. Gate 2 used a real production backup and the archived production images.
 
 The production baseline before the cutover is confirmed as `f40b8703c84bc565eac7ea569ee0bbe09040817e` (profile `candidate-f40b870`), with a caveat for the API image: see [Confirmed production baseline](r09-vps-version-evidence.md#confirmed-production-baseline-2026-12-23).
 
@@ -40,24 +40,55 @@ Traffic was low, so these checks show stability, not behavior under load.
 
 The fresh cutover checkpoint and the baseline rollback tags are retained for at least 14 days, through 2027-01-06. Restoring that checkpoint loses every write made after the cutover, so a rollback needs a separate owner decision.
 
-## Current production state (2026-12-28)
+<a id="current-production-state-2026-12-28"></a>
 
-The cutover above is a historical milestone. As of 2026-12-28 production runs `426a5e8` with 17 migrations, head `20261228111323_AddShippingSettings`. Changes released since the cutover include:
+## Current production state (2026-12-30)
+
+The cutover above is a historical milestone. As of 2026-12-30 production runs `19c871f747511b0ee552ec92f4a7d394b517a6bd` with 17 migrations, head `20261228111323_AddShippingSettings`. Changes released since the cutover include:
 
 - a shipping address in the profile, checkout and orders (#166), and a configurable shipping fee (#167), with one migration each;
 - explicit mappers in place of AutoMapper (#168);
-- `AdminNote` is no longer returned to customers, and the API limits anonymous server-rendered Storefront reads per visitor instead of in one shared bucket (#170).
+- `AdminNote` is no longer returned to customers, and the API limits anonymous server-rendered Storefront reads per visitor instead of in one shared bucket (#170);
+- the upload limits, the Storefront `503` response (#174) and the patched container images (#175) described under [Closed post-R09 hardening](#closed-post-r09-hardening).
 
 The R09 gates and the cutover checks above do not cover these later releases.
 
-Also as of 2026-12-28 (`4024c93`, #171), `BlazorShop.API` in production connects to PostgreSQL as the application role `blazorshop_app` instead of the bootstrap superuser role. The new role is not a superuser and owns only the tables in schema `public`: see [Least-privilege database role](production-runbook.md#least-privilege-database-role). This was a configuration change without new images or migrations, so the versions above still apply. The checks right after the role switch and an overnight soak check on 2026-12-29 were clean, and no rollback was needed. Traffic was low, and the checks did not include a real customer or admin sign-in or an order.
+Since 2026-12-28 (`4024c93`, #171), `BlazorShop.API` in production connects to PostgreSQL as the application role `blazorshop_app` instead of the bootstrap superuser role. The new role is not a superuser and owns only the tables in schema `public`: see [Least-privilege database role](production-runbook.md#least-privilege-database-role). This was a configuration change without new images or migrations; production stayed on `426a5e8` at that time. The checks right after the role switch and an overnight soak check on 2026-12-29 were clean, and no rollback was needed. Traffic was low, and the checks did not include a real customer or admin sign-in or an order.
 
-### Open post-R09 hardening
+### Release `19c871f` (2026-12-29)
 
-These items were not part of the cutover:
+| Item | Result |
+|---|---|
+| Cutover | 2026-12-29 20:43 UTC; the API, Storefront and Web images were replaced, and the `postgres` container was neither recreated nor restarted |
+| Downtime | 23.9 s |
+| Migrations | 0 new, 17 in total |
+| Database role | `blazorshop_app`, `rolsuper=f` |
+| Database backup | `pg_dump` taken before the cutover and read back in full; SHA-256 starts with `eca030e299bb`; kept on the production host |
+| Rollback | not needed; the image tags `rollback-426a5e8` and `rollback-a435e86` are retained |
 
-- **Open, not reverified since the cutover:** updates for the packages with fixable Medium findings in Trivy.
-- **Open, not reverified since the cutover:** alignment of the upload-size limits, which differ between the UI, the Web proxy and the API.
+### Overnight soak check (2026-12-30)
+
+The owner accepted this check as **PASS, with a host-reboot exception**. It covers 2026-12-29 20:44 to 2026-12-30 14:08 UTC in two parts, not one continuous run: about 10 hours before an unplanned reboot of the VPS host and about 7.5 hours after it.
+
+- **Application:** the logs show 0 `5xx` responses, `429` responses, AutoMapper warnings and nginx errors. The Web security headers passed on 7/7 routes right after the cutover and again after the reboot.
+- **Host reboot:** the host stopped without a clean shutdown between 06:35 and 06:40 UTC on 2026-12-30. The cause is not established. All four containers started again without intervention, and the API was ready at 06:41:51 UTC.
+- **Database:** PostgreSQL completed its automatic crash recovery. The `postgres` container is the same one, but its `StartedAt` is now `2026-12-30T06:41:16Z`. Afterwards 26/26 tables were readable in full, there were 0 invalid indexes, and the migration history was unchanged.
+
+Traffic was low. The checks did not include a real customer or admin sign-in, an accepted image upload or an order in production.
+
+### Closed post-R09 hardening
+
+These items were not part of the cutover. All of them are live since `19c871f`:
+
+- **Closed (#174):** the upload limits are aligned. The UI and the API accept files of up to 5 MiB, and the Web proxy and the API accept upload requests of up to 6 MiB. Each demo session also has a total upload quota of 25 MiB.
+- **Closed (#174):** when its API circuit breaker is open, the Storefront returns a controlled `503` with `Retry-After: 600`. This was verified in tests and locally with the release images, not in production.
+- **Closed (#175):** the `api`, `storefront` and `web` images have 0 Critical, 0 High and 0 fixable Medium findings in Trivy `0.76.2`, scanned on 2026-12-29. The API and Storefront images each still have 35 Medium findings without an available fix.
+
+### Post-R09 follow-up
+
+This item is outside the R09 scope and is tracked separately:
+
+- **Open:** the public Storefront (`shop.unrealbg.com`) does not send `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` or `Strict-Transport-Security` (HSTS). This was already the case before `19c871f`.
 
 ## Rollback image requirement
 
@@ -83,7 +114,7 @@ Obtain separate written approval for the exact host, services, role, command lis
 
 1. Identify the exact Compose project and containers through the approved service inventory. Read each container's image ID using a narrow formatted inspect. Read only image IDs, creation timestamps, platform, RepoDigests and the OCI source/revision labels from image metadata. Record each digest type. Verify mount names and destinations without reading contents or dumping the container environment.
 2. Compare the IDs and migration catalog to prior evidence. Look up an existing protected original image export or immutable registry reference, verified backup manifest and provenance. Record archive hash, source-to-image evidence, retention and recovery access. If an original image must be exported, stop and request separate authorization for the export and its protected destination.
-3. With an approved read-only database role, run [the aggregate SQL](../rehearsal/recovery-preflight.sql) against the identified database and schema. Retain output in the restricted evidence store. Share only approval status or non-sensitive aggregate conclusions. The expected history is the five migration IDs of the confirmed baseline before the cutover, the fifteen of `8253a5a` right after it, and the seventeen of `426a5e8` as of 2026-12-28. Do not run the script as a substitute for identifying the database.
+3. With an approved read-only database role, run [the aggregate SQL](../rehearsal/recovery-preflight.sql) against the identified database and schema. Retain output in the restricted evidence store. Share only approval status or non-sensitive aggregate conclusions. The expected history is the five migration IDs of the confirmed baseline before the cutover, the fifteen of `8253a5a` right after it, and the seventeen of `426a5e8` and `19c871f` as of 2026-12-30. Do not run the script as a substitute for identifying the database.
 4. Collect existence and access attestations for the protected deployment inputs, database, uploads, key ring and rollback images. Keep connection strings, rendered Compose environments, key material, user data and dumps out of GitHub Actions. Stop on changed identity, missing required artifacts, unapproved scope or unsafe outputs.
 
 ## Aggregate SQL and stop criteria
