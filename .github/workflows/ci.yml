@@ -153,12 +153,15 @@ jobs:
           bash scripts/verify-aspnet-runtime.sh blazorshop-api:ci
           bash scripts/verify-aspnet-runtime.sh blazorshop-storefront:ci
 
-      - name: Verify published Storefront static assets
+      - name: Verify published Storefront static assets and security headers
         run: |
+          # The published port connects from the bridge gateway, so the header check can act as the trusted proxy.
+          gateway="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')"
           docker run --detach --name storefront-assets --publish 127.0.0.1:18080:8080 \
             --env Api__BaseUrl=https://api.shop.example.com/api/ \
             --env ClientApp__BaseUrl=https://account.shop.example.com/ \
-            --env PublicUrl__BaseUrl=https://shop.example.com/ blazorshop-storefront:ci
+            --env PublicUrl__BaseUrl=https://shop.example.com/ \
+            --env ForwardedHeaders__KnownProxies__0="$gateway" blazorshop-storefront:ci
           trap 'docker logs storefront-assets; docker rm --force storefront-assets' EXIT
           curl --fail --retry 15 --retry-all-errors --retry-connrefused --retry-delay 1 --max-time 5 http://127.0.0.1:18080/ui-v2/hero-chair.svg --output /tmp/storefront-hero.svg
           grep -q 'Modern armchair and side table' /tmp/storefront-hero.svg
@@ -176,6 +179,7 @@ jobs:
           grep -qi 'Cache-Control:.*no-store' /tmp/catalog-unavailable.headers
           grep -qi 'X-Robots-Tag:.*noindex' /tmp/catalog-unavailable.headers
           grep -q 'Catalog is temporarily unavailable' /tmp/catalog-unavailable.html
+          bash scripts/verify-storefront-security-headers.sh http://127.0.0.1:18080
 
       - name: Build Web container image
         run: docker build -f BlazorShop.Presentation/BlazorShop.Web/Dockerfile -t blazorshop-web:ci .

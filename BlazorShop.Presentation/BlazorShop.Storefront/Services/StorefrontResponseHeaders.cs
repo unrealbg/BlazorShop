@@ -8,6 +8,22 @@ namespace BlazorShop.Storefront.Services
         public const string NoIndexNoFollow = "noindex, nofollow";
         public const string RetryAfterSeconds = "600";
 
+        // Keep these values equal to BlazorShop.Web/nginx-security-headers.conf.
+        public const string ContentTypeOptions = "nosniff";
+        public const string FrameOptions = "DENY";
+        public const string ReferrerPolicy = "strict-origin-when-cross-origin";
+        public const string PermissionsPolicy = "camera=(), geolocation=(), microphone=(), payment=(), usb=()";
+
+        public static void ApplySecurityHeaders(HttpResponse response)
+        {
+            ArgumentNullException.ThrowIfNull(response);
+
+            response.Headers["X-Content-Type-Options"] = ContentTypeOptions;
+            response.Headers["X-Frame-Options"] = FrameOptions;
+            response.Headers["Referrer-Policy"] = ReferrerPolicy;
+            response.Headers["Permissions-Policy"] = PermissionsPolicy;
+        }
+
         public static void ApplyNotFound(HttpContext? httpContext)
         {
             if (httpContext is null)
